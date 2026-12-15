@@ -1,0 +1,45 @@
+from fastapi.testclient import TestClient
+
+from evolab.api import create_app
+
+
+def test_lab_controls():
+    with TestClient(create_app()).websocket_connect("/ws") as ws:
+        assert ws.receive_json()["tick"] == 0
+        ws.send_json({"op": "pause"})
+        paused = ws.receive_json()
+        while not paused["paused"]:
+            paused = ws.receive_json()
+
+        def command(op, **kwargs):
+            ws.send_json({"op": op, **kwargs})
+            return ws.receive_json()
+
+        first = command("reset", start="solo")
+        assert len(first["swimmers"]) == 1 and first["paused"]
+        assert command("mute", id=1, index=0)["brain"]["hidden"][0] == 0
+        assert command("config", changes={"food": 1})["settings"]["food"] == 1
+        assert command("place", point=[100, 100])["food"] == [[100, 100]]
+        assert command("add", kind="instinct")["selected"] == 2
+        assert command("select", id=1)["selected"] == 1
+        saved = command("save")["snapshot"]
+        assert command("step")["tick"] == 1
+        assert command("load", snapshot=saved)["tick"] == 0
+        assert "error" in command("config", changes={"food": -1})
+        assert "error" in command("load", snapshot={"version": 3})
+        assert command("save")["snapshot"] == saved
+
+
+def test_accelerated_playback_can_pause():
+    with TestClient(create_app()).websocket_connect("/ws") as ws:
+        ws.send_json({"op": "speed", "speed": 10})
+        frame = ws.receive_json()
+        while frame["speed"] != 10:
+            frame = ws.receive_json()
+        assert ws.receive_json()["tick"] == frame["tick"] + 10
+        ws.send_json({"op": "pause"})
+        for _ in range(10):
+            if ws.receive_json()["paused"]:
+                break
+        else:
+            raise AssertionError("Pause was not processed during accelerated playback")

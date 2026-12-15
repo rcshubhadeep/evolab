@@ -1,0 +1,26 @@
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "evolab"
+version = "0.1.0"
+description = "Interactive artificial life experiments with neural swimmers"
+requires-python = ">=3.11,<3.15"
+dependencies = [
+    "numpy>=2.1,<3",
+    "torch>=2.7,<3",
+    "fastapi>=0.116,<1",
+    "uvicorn>=0.34,<1",
+    "websockets>=15,<17",
+    "pydantic>=2.11,<3",
+]
+
+[project.scripts]
+evolab = "evolab.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "httpx>=0.28,<1", "ruff>=0.12"]
+
+[tool.ruff]
+line-length = 100

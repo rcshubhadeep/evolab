@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <g fill="none" stroke="#102f2e" stroke-width="3.1">
+    <path id="lobe" d="M17 12C14 5 23 0 29 6Q34 11 30 16"/>
+    <use href="#lobe" transform="rotate(90 18 18)"/>
+    <use href="#lobe" transform="rotate(180 18 18)"/>
+    <use href="#lobe" transform="rotate(270 18 18)"/>
+  </g>
+  <circle cx="18" cy="18" r="4" fill="#e96a37"/>
+</svg>

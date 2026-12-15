@@ -1,0 +1,11 @@
+{
+    "seed": 42,
+    "food": 115,
+    "regen": 3,
+    "nutrition": 26,
+    "living": 0.06,
+    "movement": 0.025,
+    "thinking": 0.004,
+    "learning": 1,
+    "mutation": 0.06
+}
