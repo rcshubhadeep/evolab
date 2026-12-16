@@ -36,12 +36,12 @@
   },
   "thinking": {
     "label": "Thinking",
-    "effect": "Energy per enabled hidden neuron each step across all hidden layers, even when activation is zero. Muting a neuron removes its cost and changes how a swimmer acts.",
+    "effect": "Energy per enabled hidden neuron each step across all hidden layers, even when activation is zero. Muting removes its cost. In 10× mode ten units cost as much as one standard unit.",
     "selection": "Larger hidden networks pay proportionally more every step. Architectures are fixed per type at reset and offspring start unmuted."
   },
   "learning": {
     "label": "Learning upkeep",
-    "effect": "Per-step upkeep for plasticity: learning * plastic_weights / 1000 energy each step. Instinct swimmers have zero plastic weights and pay nothing. Zero makes learning free without changing update strength.",
+    "effect": "Each step costs learning × billable plastic weights / 1000. Signal inputs and outputs are free. 10× mode uses the original layer widths. Instinct pays nothing. Zero makes learning free without changing update strength.",
     "selection": "Higher upkeep penalizes larger plastic networks and all-layer learners unless within-lifetime learning earns enough extra energy to repay the ongoing cost."
   },
   "mutation": {

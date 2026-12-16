@@ -1,0 +1,34 @@
+{
+  "environment": "seasonal",
+  "regen": 5,
+  "thinking": 0.002,
+  "learning": 0.1,
+  "signs": 30,
+  "instinct": {
+    "count": 1,
+    "hidden": [
+      80
+    ]
+  },
+  "adaptive": {
+    "count": 1,
+    "hidden": [
+      80
+    ]
+  },
+  "predictive": {
+    "count": 1,
+    "hidden": [
+      80
+    ]
+  },
+  "hybrid": {
+    "count": 1,
+    "instinct_hidden": [
+      80
+    ],
+    "learner_hidden": [
+      80
+    ]
+  }
+}

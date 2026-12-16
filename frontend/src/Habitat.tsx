@@ -4,7 +4,7 @@ import type { Conditions, Environment, Frame } from "./lab";
 import descriptions from "../../src/evolab/conditions.json";
 import preset from "../../configs/conditions.json";
 
-const keys = Object.keys(descriptions) as (keyof Conditions)[];
+const keys = Object.keys(descriptions).filter(k=>k!=="signs") as (keyof Conditions)[];
 export function conditionCount(settings: Conditions) {
   return keys.filter((k) => settings[k]).length;
 }

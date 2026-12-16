@@ -4,7 +4,7 @@ EvoLab simulates a pond where swimmers compete for food. A neural network
 controls how each swimmer turns, how hard it swims, and when it tries to eat.
 Swimmers that collect enough energy reproduce.
 
-In the default pond, swimmers #1 and #2 start with identical weights.
+In the original Open Pond preset, swimmers #1 and #2 start with identical weights.
 The first keeps those weights for life. The second can adjust them after
 each meal, but pays for that ability even when it goes hungry. You can
 [replay the same pond at different costs](#repeat-an-experiment) to see
@@ -35,6 +35,16 @@ Open [EvoLab](http://127.0.0.1:8000). Each tab runs its own pond.
 Click **Snapshot** to save your run before refreshing, resetting, or
 closing the tab.
 
+## Communication
+
+New browser tabs start in [Seasonal Lagoon with signals](configs/signals.json).
+Click **Learning → Signals** to inspect what a swimmer sends, test how it
+reacts to each sign, or compare normal, muted and shuffled delivery.
+**Presets & conditions** switches setups. **Brain Designer → 10× brains & reset**
+scales the current design and starts one swimmer of each built-in type.
+The [signals guide](docs/signals.md) covers the graphs, energy costs,
+headless commands, Python and WebSocket messages.
+
 ## Watch a decision change
 
 1. Pause the pond and click a swimmer. The three overlapping lobes show
@@ -53,7 +63,7 @@ or click to keep it selected.
 
 ## What the swimmers learn
 
-The default pond has six swimmers of each type. Instinct, Adaptive, and
+The original pond has six swimmers of each type. Instinct, Adaptive, and
 Predictive swimmers start in groups with identical policy weights whenever
 they use the same layer sizes and activation function.
 
@@ -104,6 +114,11 @@ Setting `learning` to zero makes updates free. The swimmer still learns.
 
 With sensor evolution enabled, add `0.01 × (daylight_sight / 125)²` per step.
 See [Energy and inheritance](docs/parameters.md) for worked examples.
+
+For a longer run, try [Seasonal Lagoon with moderate costs](configs/seasonal-moderate.json)
+or [Night Reef with lower costs](configs/night-reef-low-cost.json).
+The [energy trials](docs/economy.md) compare population size and reproduction
+over 7,200 steps across four seeds.
 
 ## Brain Designer
 

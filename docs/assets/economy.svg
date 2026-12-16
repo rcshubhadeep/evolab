@@ -1,0 +1,270 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 1030" width="1020" height="1030" role="img" aria-labelledby="title desc">
+<title id="title">Population over two lifespans</title><desc id="desc">Four seeded runs per setting. Counts every 600 steps. The last row uses larger brains, poison and night in Archipelago.</desc>
+<rect width="1020" height="1030" fill="#fbfcfc"/>
+<g font-family="Segoe UI,Arial,sans-serif" fill="#142e43">
+<text x="27" y="42" font-size="27" font-weight="650" fill="#142e43" text-anchor="start">Population over two lifespans</text>
+<text x="28" y="72" font-size="16" font-weight="400" fill="#142e43" text-anchor="start">Each line follows one seed. Numbers on the right give the median final population.</text>
+<path d="M30 104h20" stroke="#176c98" stroke-width="3"/>
+<text x="57" y="109" font-size="14" font-weight="600" fill="#142e43" text-anchor="start">Seed 7</text>
+<path d="M155 104h20" stroke="#b04c17" stroke-width="3"/>
+<text x="182" y="109" font-size="14" font-weight="600" fill="#142e43" text-anchor="start">Seed 19</text>
+<path d="M280 104h20" stroke="#008773" stroke-width="3"/>
+<text x="307" y="109" font-size="14" font-weight="600" fill="#142e43" text-anchor="start">Seed 42</text>
+<path d="M405 104h20" stroke="#7654a5" stroke-width="3"/>
+<text x="432" y="109" font-size="14" font-weight="600" fill="#142e43" text-anchor="start">Seed 83</text>
+<text x="990" y="109" font-size="14" font-weight="400" fill="#435c70" text-anchor="end">24 founders    /    96 places    /    7,200 steps</text>
+<text x="26" y="212" font-size="16" font-weight="600" fill="#142e43" text-anchor="start">Open Pond</text>
+<text x="188" y="147" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Original</text>
+<text x="178" y="267" font-size="12" font-weight="400" fill="#506578" text-anchor="end">0</text>
+<path d="M188 263L400 263" stroke="#b6c5cd" fill="none"/>
+<text x="178" y="243" font-size="12" font-weight="400" fill="#506578" text-anchor="end">24</text>
+<path d="M188 239L400 239" stroke="#b6c5cd" fill="none"/>
+<path d="M188 215L400 215" stroke="#e0e6ea" fill="none"/>
+<path d="M188 191L400 191" stroke="#e0e6ea" fill="none"/>
+<text x="178" y="171" font-size="12" font-weight="400" fill="#506578" text-anchor="end">96</text>
+<path d="M188 167L400 167" stroke="#e0e6ea" fill="none"/>
+<path d="M294.0 167L294.0 263" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="188.0,239 205.7,234 223.3,241 241.0,239 258.7,240 276.3,247 294.0,250 311.7,253 329.3,245 347.0,243 364.7,241 382.3,246 400.0,246"><title>Seed 7 ends with 17</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="188.0,239 205.7,231 223.3,241 241.0,245 258.7,244 276.3,240 294.0,246 311.7,245 329.3,240 347.0,236 364.7,238 382.3,248 400.0,246"><title>Seed 19 ends with 17</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="188.0,239 205.7,233 223.3,238 241.0,239 258.7,241 276.3,246 294.0,245 311.7,243 329.3,248 347.0,253 364.7,252 382.3,249 400.0,244"><title>Seed 42 ends with 19</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="188.0,239 205.7,225 223.3,245 241.0,253 258.7,256 276.3,253 294.0,248 311.7,245 329.3,241 347.0,244 364.7,244 382.3,246 400.0,250"><title>Seed 83 ends with 13</title></polyline>
+<text x="440" y="219" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">17</text>
+<text x="188.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="294.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="400.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="461" y="147" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Moderate</text>
+<path d="M461 263L673 263" stroke="#b6c5cd" fill="none"/>
+<path d="M461 239L673 239" stroke="#b6c5cd" fill="none"/>
+<path d="M461 215L673 215" stroke="#e0e6ea" fill="none"/>
+<path d="M461 191L673 191" stroke="#e0e6ea" fill="none"/>
+<path d="M461 167L673 167" stroke="#e0e6ea" fill="none"/>
+<path d="M567.0 167L567.0 263" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="461.0,239 478.7,232 496.3,231 514.0,216 531.7,219 549.3,223 567.0,235 584.7,236 602.3,233 620.0,231 637.7,229 655.3,223 673.0,226"><title>Seed 7 ends with 37</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="461.0,239 478.7,227 496.3,217 514.0,216 531.7,221 549.3,227 567.0,228 584.7,228 602.3,232 620.0,223 637.7,228 655.3,231 673.0,231"><title>Seed 19 ends with 32</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="461.0,239 478.7,231 496.3,226 514.0,222 531.7,213 549.3,216 567.0,219 584.7,223 602.3,229 620.0,240 637.7,237 655.3,227 673.0,217"><title>Seed 42 ends with 46</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="461.0,239 478.7,224 496.3,223 514.0,234 531.7,230 549.3,228 567.0,234 584.7,227 602.3,225 620.0,227 637.7,230 655.3,228 673.0,228"><title>Seed 83 ends with 35</title></polyline>
+<text x="713" y="219" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">36</text>
+<text x="461.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="567.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="673.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="734" y="147" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Rich</text>
+<path d="M734 263L946 263" stroke="#b6c5cd" fill="none"/>
+<path d="M734 239L946 239" stroke="#b6c5cd" fill="none"/>
+<path d="M734 215L946 215" stroke="#e0e6ea" fill="none"/>
+<path d="M734 191L946 191" stroke="#e0e6ea" fill="none"/>
+<path d="M734 167L946 167" stroke="#e0e6ea" fill="none"/>
+<path d="M840.0 167L840.0 263" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="734.0,239 751.7,226 769.3,206 787.0,200 804.7,216 822.3,219 840.0,215 857.7,222 875.3,218 893.0,216 910.7,217 928.3,225 946.0,225"><title>Seed 7 ends with 38</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="734.0,239 751.7,223 769.3,207 787.0,198 804.7,192 822.3,203 840.0,206 857.7,206 875.3,200 893.0,204 910.7,203 928.3,197 946.0,200"><title>Seed 19 ends with 63</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="734.0,239 751.7,232 769.3,240 787.0,242 804.7,239 822.3,224 840.0,211 857.7,200 875.3,198 893.0,207 910.7,214 928.3,208 946.0,217"><title>Seed 42 ends with 46</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="734.0,239 751.7,215 769.3,200 787.0,205 804.7,202 822.3,207 840.0,212 857.7,218 875.3,211 893.0,207 910.7,209 928.3,215 946.0,208"><title>Seed 83 ends with 55</title></polyline>
+<text x="986" y="219" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">50.5</text>
+<text x="734.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="840.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="946.0" y="282" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="26" y="370" font-size="16" font-weight="600" fill="#142e43" text-anchor="start">Archipelago</text>
+<text x="178" y="425" font-size="12" font-weight="400" fill="#506578" text-anchor="end">0</text>
+<path d="M188 421L400 421" stroke="#b6c5cd" fill="none"/>
+<text x="178" y="401" font-size="12" font-weight="400" fill="#506578" text-anchor="end">24</text>
+<path d="M188 397L400 397" stroke="#b6c5cd" fill="none"/>
+<path d="M188 373L400 373" stroke="#e0e6ea" fill="none"/>
+<path d="M188 349L400 349" stroke="#e0e6ea" fill="none"/>
+<text x="178" y="329" font-size="12" font-weight="400" fill="#506578" text-anchor="end">96</text>
+<path d="M188 325L400 325" stroke="#e0e6ea" fill="none"/>
+<path d="M294.0 325L294.0 421" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="188.0,397 205.7,394 223.3,398 241.0,399 258.7,405 276.3,407 294.0,411 311.7,408 329.3,410 347.0,405 364.7,401 382.3,400 400.0,406"><title>Seed 7 ends with 15</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="188.0,397 205.7,392 223.3,401 241.0,411 258.7,413 276.3,410 294.0,410 311.7,405 329.3,408 347.0,405 364.7,401 382.3,405 400.0,402"><title>Seed 19 ends with 19</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="188.0,397 205.7,394 223.3,402 241.0,413 258.7,412 276.3,410 294.0,411 311.7,412 329.3,411 347.0,409 364.7,413 382.3,414 400.0,415"><title>Seed 42 ends with 6</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="188.0,397 205.7,395 223.3,404 241.0,408 258.7,407 276.3,404 294.0,410 311.7,407 329.3,405 347.0,407 364.7,409 382.3,412 400.0,412"><title>Seed 83 ends with 9</title></polyline>
+<text x="440" y="377" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">12</text>
+<text x="188.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="294.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="400.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M461 421L673 421" stroke="#b6c5cd" fill="none"/>
+<path d="M461 397L673 397" stroke="#b6c5cd" fill="none"/>
+<path d="M461 373L673 373" stroke="#e0e6ea" fill="none"/>
+<path d="M461 349L673 349" stroke="#e0e6ea" fill="none"/>
+<path d="M461 325L673 325" stroke="#e0e6ea" fill="none"/>
+<path d="M567.0 325L567.0 421" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="461.0,397 478.7,389 496.3,387 514.0,390 531.7,388 549.3,389 567.0,396 584.7,389 602.3,392 620.0,390 637.7,383 655.3,386 673.0,387"><title>Seed 7 ends with 34</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="461.0,397 478.7,388 496.3,391 514.0,394 531.7,396 549.3,397 567.0,398 584.7,398 602.3,392 620.0,386 637.7,387 655.3,390 673.0,395"><title>Seed 19 ends with 26</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="461.0,397 478.7,387 496.3,386 514.0,398 531.7,399 549.3,393 567.0,402 584.7,402 602.3,399 620.0,393 637.7,392 655.3,394 673.0,398"><title>Seed 42 ends with 23</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="461.0,397 478.7,391 496.3,390 514.0,398 531.7,400 549.3,397 567.0,400 584.7,403 602.3,398 620.0,392 637.7,398 655.3,398 673.0,399"><title>Seed 83 ends with 22</title></polyline>
+<text x="713" y="377" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">24.5</text>
+<text x="461.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="567.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="673.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M734 421L946 421" stroke="#b6c5cd" fill="none"/>
+<path d="M734 397L946 397" stroke="#b6c5cd" fill="none"/>
+<path d="M734 373L946 373" stroke="#e0e6ea" fill="none"/>
+<path d="M734 349L946 349" stroke="#e0e6ea" fill="none"/>
+<path d="M734 325L946 325" stroke="#e0e6ea" fill="none"/>
+<path d="M840.0 325L840.0 421" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="734.0,397 751.7,380 769.3,361 787.0,368 804.7,373 822.3,372 840.0,372 857.7,376 875.3,373 893.0,375 910.7,376 928.3,376 946.0,380"><title>Seed 7 ends with 41</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="734.0,397 751.7,383 769.3,369 787.0,380 804.7,382 822.3,378 840.0,375 857.7,383 875.3,381 893.0,372 910.7,375 928.3,374 946.0,378"><title>Seed 19 ends with 43</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="734.0,397 751.7,384 769.3,378 787.0,375 804.7,381 822.3,377 840.0,382 857.7,382 875.3,373 893.0,381 910.7,386 928.3,381 946.0,378"><title>Seed 42 ends with 43</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="734.0,397 751.7,383 769.3,377 787.0,386 804.7,384 822.3,378 840.0,386 857.7,387 875.3,384 893.0,377 910.7,381 928.3,385 946.0,387"><title>Seed 83 ends with 34</title></polyline>
+<text x="986" y="377" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">42</text>
+<text x="734.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="840.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="946.0" y="440" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="26" y="528" font-size="16" font-weight="600" fill="#142e43" text-anchor="start">Seasonal Lagoon</text>
+<text x="178" y="583" font-size="12" font-weight="400" fill="#506578" text-anchor="end">0</text>
+<path d="M188 579L400 579" stroke="#b6c5cd" fill="none"/>
+<text x="178" y="559" font-size="12" font-weight="400" fill="#506578" text-anchor="end">24</text>
+<path d="M188 555L400 555" stroke="#b6c5cd" fill="none"/>
+<path d="M188 531L400 531" stroke="#e0e6ea" fill="none"/>
+<path d="M188 507L400 507" stroke="#e0e6ea" fill="none"/>
+<text x="178" y="487" font-size="12" font-weight="400" fill="#506578" text-anchor="end">96</text>
+<path d="M188 483L400 483" stroke="#e0e6ea" fill="none"/>
+<path d="M294.0 483L294.0 579" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="188.0,555 205.7,555 223.3,560 241.0,560 258.7,564 276.3,564 294.0,567 311.7,568 329.3,564 347.0,563 364.7,558 382.3,560 400.0,563"><title>Seed 7 ends with 16</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="188.0,555 205.7,553 223.3,562 241.0,570 258.7,567 276.3,565 294.0,562 311.7,563 329.3,565 347.0,565 364.7,565 382.3,566 400.0,569"><title>Seed 19 ends with 10</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="188.0,555 205.7,556 223.3,567 241.0,565 258.7,565 276.3,565 294.0,567 311.7,568 329.3,567 347.0,564 364.7,565 382.3,568 400.0,563"><title>Seed 42 ends with 16</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="188.0,555 205.7,560 223.3,566 241.0,573 258.7,570 276.3,570 294.0,569 311.7,564 329.3,572 347.0,570 364.7,567 382.3,569 400.0,571"><title>Seed 83 ends with 8</title></polyline>
+<text x="440" y="535" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">13</text>
+<text x="188.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="294.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="400.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M461 579L673 579" stroke="#b6c5cd" fill="none"/>
+<path d="M461 555L673 555" stroke="#b6c5cd" fill="none"/>
+<path d="M461 531L673 531" stroke="#e0e6ea" fill="none"/>
+<path d="M461 507L673 507" stroke="#e0e6ea" fill="none"/>
+<path d="M461 483L673 483" stroke="#e0e6ea" fill="none"/>
+<path d="M567.0 483L567.0 579" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="461.0,555 478.7,552 496.3,545 514.0,552 531.7,553 549.3,554 567.0,555 584.7,548 602.3,545 620.0,548 637.7,554 655.3,554 673.0,554"><title>Seed 7 ends with 25</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="461.0,555 478.7,548 496.3,550 514.0,560 531.7,564 549.3,557 567.0,557 584.7,550 602.3,555 620.0,558 637.7,559 655.3,555 673.0,554"><title>Seed 19 ends with 25</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="461.0,555 478.7,553 496.3,564 514.0,565 531.7,563 549.3,558 567.0,563 584.7,564 602.3,560 620.0,559 637.7,555 655.3,559 673.0,559"><title>Seed 42 ends with 20</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="461.0,555 478.7,549 496.3,558 514.0,556 531.7,558 549.3,560 567.0,562 584.7,560 602.3,551 620.0,556 637.7,559 655.3,560 673.0,560"><title>Seed 83 ends with 19</title></polyline>
+<text x="713" y="535" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">22.5</text>
+<text x="461.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="567.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="673.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M734 579L946 579" stroke="#b6c5cd" fill="none"/>
+<path d="M734 555L946 555" stroke="#b6c5cd" fill="none"/>
+<path d="M734 531L946 531" stroke="#e0e6ea" fill="none"/>
+<path d="M734 507L946 507" stroke="#e0e6ea" fill="none"/>
+<path d="M734 483L946 483" stroke="#e0e6ea" fill="none"/>
+<path d="M840.0 483L840.0 579" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="734.0,555 751.7,551 769.3,558 787.0,558 804.7,551 822.3,549 840.0,542 857.7,539 875.3,530 893.0,530 910.7,542 928.3,543 946.0,536"><title>Seed 7 ends with 43</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="734.0,555 751.7,545 769.3,541 787.0,537 804.7,543 822.3,544 840.0,542 857.7,544 875.3,544 893.0,542 910.7,544 928.3,543 946.0,545"><title>Seed 19 ends with 34</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="734.0,555 751.7,551 769.3,560 787.0,562 804.7,562 822.3,561 840.0,564 857.7,563 875.3,552 893.0,543 910.7,540 928.3,539 946.0,547"><title>Seed 42 ends with 32</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="734.0,555 751.7,547 769.3,543 787.0,551 804.7,546 822.3,544 840.0,555 857.7,549 875.3,548 893.0,549 910.7,556 928.3,551 946.0,547"><title>Seed 83 ends with 32</title></polyline>
+<text x="986" y="535" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">33</text>
+<text x="734.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="840.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="946.0" y="598" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="26" y="686" font-size="16" font-weight="600" fill="#142e43" text-anchor="start">Tidal Channel</text>
+<text x="178" y="741" font-size="12" font-weight="400" fill="#506578" text-anchor="end">0</text>
+<path d="M188 737L400 737" stroke="#b6c5cd" fill="none"/>
+<text x="178" y="717" font-size="12" font-weight="400" fill="#506578" text-anchor="end">24</text>
+<path d="M188 713L400 713" stroke="#b6c5cd" fill="none"/>
+<path d="M188 689L400 689" stroke="#e0e6ea" fill="none"/>
+<path d="M188 665L400 665" stroke="#e0e6ea" fill="none"/>
+<text x="178" y="645" font-size="12" font-weight="400" fill="#506578" text-anchor="end">96</text>
+<path d="M188 641L400 641" stroke="#e0e6ea" fill="none"/>
+<path d="M294.0 641L294.0 737" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="188.0,713 205.7,712 223.3,717 241.0,719 258.7,723 276.3,724 294.0,731 311.7,730 329.3,730 347.0,731 364.7,730 382.3,732 400.0,734"><title>Seed 7 ends with 3</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="188.0,713 205.7,710 223.3,724 241.0,730 258.7,728 276.3,723 294.0,727 311.7,727 329.3,722 347.0,718 364.7,722 382.3,727 400.0,729"><title>Seed 19 ends with 8</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="188.0,713 205.7,714 223.3,724 241.0,731 258.7,736 276.3,736 294.0,737 311.7,737 329.3,737 347.0,737 364.7,737 382.3,737 400.0,737"><title>Seed 42 ends with 0</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="188.0,713 205.7,714 223.3,727 241.0,730 258.7,731 276.3,729 294.0,728 311.7,723 329.3,725 347.0,726 364.7,729 382.3,727 400.0,726"><title>Seed 83 ends with 11</title></polyline>
+<text x="440" y="693" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">5.5</text>
+<text x="188.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="294.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="400.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M461 737L673 737" stroke="#b6c5cd" fill="none"/>
+<path d="M461 713L673 713" stroke="#b6c5cd" fill="none"/>
+<path d="M461 689L673 689" stroke="#e0e6ea" fill="none"/>
+<path d="M461 665L673 665" stroke="#e0e6ea" fill="none"/>
+<path d="M461 641L673 641" stroke="#e0e6ea" fill="none"/>
+<path d="M567.0 641L567.0 737" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="461.0,713 478.7,708 496.3,707 514.0,706 531.7,704 549.3,706 567.0,718 584.7,713 602.3,709 620.0,711 637.7,708 655.3,712 673.0,713"><title>Seed 7 ends with 24</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="461.0,713 478.7,706 496.3,708 514.0,712 531.7,713 549.3,714 567.0,718 584.7,718 602.3,712 620.0,707 637.7,714 655.3,725 673.0,718"><title>Seed 19 ends with 19</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="461.0,713 478.7,711 496.3,719 514.0,719 531.7,716 549.3,715 567.0,721 584.7,723 602.3,720 620.0,715 637.7,721 655.3,720 673.0,718"><title>Seed 42 ends with 19</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="461.0,713 478.7,709 496.3,710 514.0,717 531.7,719 549.3,717 567.0,722 584.7,720 602.3,722 620.0,718 637.7,716 655.3,720 673.0,723"><title>Seed 83 ends with 14</title></polyline>
+<text x="713" y="693" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">19</text>
+<text x="461.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="567.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="673.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M734 737L946 737" stroke="#b6c5cd" fill="none"/>
+<path d="M734 713L946 713" stroke="#b6c5cd" fill="none"/>
+<path d="M734 689L946 689" stroke="#e0e6ea" fill="none"/>
+<path d="M734 665L946 665" stroke="#e0e6ea" fill="none"/>
+<path d="M734 641L946 641" stroke="#e0e6ea" fill="none"/>
+<path d="M840.0 641L840.0 737" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="734.0,713 751.7,711 769.3,703 787.0,691 804.7,687 822.3,684 840.0,700 857.7,692 875.3,700 893.0,696 910.7,692 928.3,690 946.0,695"><title>Seed 7 ends with 42</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="734.0,713 751.7,702 769.3,692 787.0,700 804.7,700 822.3,698 840.0,710 857.7,707 875.3,706 893.0,705 910.7,706 928.3,709 946.0,708"><title>Seed 19 ends with 29</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="734.0,713 751.7,711 769.3,714 787.0,714 804.7,713 822.3,719 840.0,721 857.7,722 875.3,727 893.0,730 910.7,732 928.3,736 946.0,737"><title>Seed 42 ends with 0</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="734.0,713 751.7,710 769.3,706 787.0,705 804.7,704 822.3,703 840.0,710 857.7,705 875.3,707 893.0,705 910.7,702 928.3,700 946.0,701"><title>Seed 83 ends with 36</title></polyline>
+<text x="986" y="693" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">32.5</text>
+<text x="734.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="840.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="946.0" y="756" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="26" y="844" font-size="16" font-weight="600" fill="#142e43" text-anchor="start">Night Reef</text>
+<text x="188" y="779" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Original</text>
+<text x="178" y="899" font-size="12" font-weight="400" fill="#506578" text-anchor="end">0</text>
+<path d="M188 895L346 895" stroke="#b6c5cd" fill="none"/>
+<text x="178" y="875" font-size="12" font-weight="400" fill="#506578" text-anchor="end">24</text>
+<path d="M188 871L346 871" stroke="#b6c5cd" fill="none"/>
+<path d="M188 847L346 847" stroke="#e0e6ea" fill="none"/>
+<path d="M188 823L346 823" stroke="#e0e6ea" fill="none"/>
+<text x="178" y="803" font-size="12" font-weight="400" fill="#506578" text-anchor="end">96</text>
+<path d="M188 799L346 799" stroke="#e0e6ea" fill="none"/>
+<path d="M267.0 799L267.0 895" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="188.0,871 201.2,884 214.3,891 227.5,894 240.7,895 253.8,895 267.0,895 280.2,895 293.3,895 306.5,895 319.7,895 332.8,895 346.0,895"><title>Seed 7 ends with 0</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="188.0,871 201.2,883 214.3,887 227.5,890 240.7,893 253.8,895 267.0,895 280.2,895 293.3,895 306.5,895 319.7,895 332.8,895 346.0,895"><title>Seed 19 ends with 0</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="188.0,871 201.2,883 214.3,889 227.5,892 240.7,893 253.8,892 267.0,895 280.2,895 293.3,895 306.5,895 319.7,895 332.8,895 346.0,895"><title>Seed 42 ends with 0</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="188.0,871 201.2,879 214.3,891 227.5,894 240.7,894 253.8,894 267.0,893 280.2,894 293.3,895 306.5,895 319.7,895 332.8,895 346.0,895"><title>Seed 83 ends with 0</title></polyline>
+<text x="386" y="851" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">0</text>
+<text x="188.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="267.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="346.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="393" y="779" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Faster regrowth</text>
+<path d="M393 895L551 895" stroke="#b6c5cd" fill="none"/>
+<path d="M393 871L551 871" stroke="#b6c5cd" fill="none"/>
+<path d="M393 847L551 847" stroke="#e0e6ea" fill="none"/>
+<path d="M393 823L551 823" stroke="#e0e6ea" fill="none"/>
+<path d="M393 799L551 799" stroke="#e0e6ea" fill="none"/>
+<path d="M472.0 799L472.0 895" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="393.0,871 406.2,870 419.3,874 432.5,881 445.7,885 458.8,881 472.0,887 485.2,892 498.3,892 511.5,893 524.7,893 537.8,893 551.0,894"><title>Seed 7 ends with 1</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="393.0,871 406.2,862 419.3,860 432.5,867 445.7,867 458.8,866 472.0,869 485.2,865 498.3,866 511.5,860 524.7,861 537.8,862 551.0,855"><title>Seed 19 ends with 40</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="393.0,871 406.2,868 419.3,870 432.5,877 445.7,877 458.8,873 472.0,883 485.2,884 498.3,886 511.5,891 524.7,892 537.8,891 551.0,889"><title>Seed 42 ends with 6</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="393.0,871 406.2,867 419.3,868 432.5,870 445.7,874 458.8,877 472.0,882 485.2,876 498.3,878 511.5,878 524.7,878 537.8,880 551.0,884"><title>Seed 83 ends with 11</title></polyline>
+<text x="591" y="851" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">8.5</text>
+<text x="393.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="472.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="551.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="598" y="779" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Lower costs</text>
+<path d="M598 895L756 895" stroke="#b6c5cd" fill="none"/>
+<path d="M598 871L756 871" stroke="#b6c5cd" fill="none"/>
+<path d="M598 847L756 847" stroke="#e0e6ea" fill="none"/>
+<path d="M598 823L756 823" stroke="#e0e6ea" fill="none"/>
+<path d="M598 799L756 799" stroke="#e0e6ea" fill="none"/>
+<path d="M677.0 799L677.0 895" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="598.0,871 611.2,867 624.3,868 637.5,872 650.7,875 663.8,879 677.0,886 690.2,884 703.3,881 716.5,875 729.7,876 742.8,871 756.0,866"><title>Seed 7 ends with 29</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="598.0,871 611.2,859 624.3,854 637.5,849 650.7,854 663.8,852 677.0,854 690.2,857 703.3,857 716.5,856 729.7,861 742.8,864 756.0,866"><title>Seed 19 ends with 29</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="598.0,871 611.2,864 624.3,858 637.5,848 650.7,849 663.8,855 677.0,864 690.2,862 703.3,857 716.5,863 729.7,858 742.8,855 756.0,860"><title>Seed 42 ends with 35</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="598.0,871 611.2,858 624.3,855 637.5,848 650.7,847 663.8,844 677.0,861 690.2,864 703.3,854 716.5,841 729.7,841 742.8,846 756.0,849"><title>Seed 83 ends with 46</title></polyline>
+<text x="796" y="851" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">32</text>
+<text x="598.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="677.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="756.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<text x="803" y="779" font-size="17" font-weight="600" fill="#142e43" text-anchor="start">Larger meals</text>
+<path d="M803 895L961 895" stroke="#b6c5cd" fill="none"/>
+<path d="M803 871L961 871" stroke="#b6c5cd" fill="none"/>
+<path d="M803 847L961 847" stroke="#e0e6ea" fill="none"/>
+<path d="M803 823L961 823" stroke="#e0e6ea" fill="none"/>
+<path d="M803 799L961 799" stroke="#e0e6ea" fill="none"/>
+<path d="M882.0 799L882.0 895" stroke="#dce4e9" fill="none"/>
+<polyline fill="none" stroke="#176c98" stroke-width="2" stroke-linejoin="round" points="803.0,871 816.2,855 829.3,847 842.5,854 855.7,857 868.8,866 882.0,865 895.2,863 908.3,851 921.5,845 934.7,840 947.8,851 961.0,861"><title>Seed 7 ends with 34</title></polyline>
+<polyline fill="none" stroke="#b04c17" stroke-width="2" stroke-linejoin="round" points="803.0,871 816.2,854 829.3,866 842.5,869 855.7,868 868.8,860 882.0,875 895.2,876 908.3,871 921.5,861 934.7,864 947.8,858 961.0,862"><title>Seed 19 ends with 33</title></polyline>
+<polyline fill="none" stroke="#008773" stroke-width="2" stroke-linejoin="round" points="803.0,871 816.2,862 829.3,847 842.5,852 855.7,866 868.8,869 882.0,862 895.2,866 908.3,864 921.5,859 934.7,861 947.8,866 961.0,872"><title>Seed 42 ends with 23</title></polyline>
+<polyline fill="none" stroke="#7654a5" stroke-width="2" stroke-linejoin="round" points="803.0,871 816.2,855 829.3,856 842.5,857 855.7,864 868.8,855 882.0,862 895.2,864 908.3,861 921.5,864 934.7,863 947.8,860 961.0,853"><title>Seed 83 ends with 42</title></polyline>
+<text x="1001" y="851" font-size="18" font-weight="600" fill="#142e43" text-anchor="end">33.5</text>
+<text x="803.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="start">0</text>
+<text x="882.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="middle">3,600</text>
+<text x="961.0" y="914" font-size="12" font-weight="400" fill="#506578" text-anchor="end">7,200</text>
+<path d="M28 946L990 946" stroke="#dce4e9" fill="none"/>
+<text x="28" y="975" font-size="15" font-weight="400" fill="#142e43" text-anchor="start">Night Reef uses different settings for the three alternatives. See the trial notes for costs and food regrowth.</text>
+<text x="28" y="1000" font-size="14" font-weight="400" fill="#435c70" text-anchor="start">Sampled every 600 steps. The vertical midpoint marks the maximum age of the founding swimmers.</text>
+</g></svg>

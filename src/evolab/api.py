@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .brains import MAX_LAYERS, MAX_UNITS, CustomBrain
 from .habitats import CAP, HEIGHT, SIGHT, WIDTH, FoodKind, clear
-from .world import Point, World
+from .world import Point, Settings, World
 
 
 class Command(BaseModel):
@@ -29,15 +29,19 @@ class Command(BaseModel):
         "place",
         "season",
         "reset",
+        "scale",
         "save",
         "load",
         "report",
+        "compare_signals",
     ]
+    steps: int = Field(default=100, ge=1, le=500)
+    fresh: bool = False
     speed: Literal[1, 2, 5, 10] = 1
     kind: str = "predictive"
     id: int = 1
     layer: int = Field(default=0, ge=0, lt=2 * MAX_LAYERS)
-    index: int = Field(default=0, ge=0, lt=MAX_UNITS)
+    index: int = Field(default=0, ge=0, lt=MAX_UNITS * 10)
     changes: dict = Field(default_factory=dict)
     point: Point = (WIDTH / 2, HEIGHT / 2)
     food_kind: FoodKind = "algae"
@@ -91,9 +95,13 @@ class Lab:
                     self.selected = swimmer.id
                     if cmd.op == "mute":
                         world.mute(swimmer, cmd.layer, cmd.index)
-            case "reset" | "load":
-                if cmd.op == "reset":
-                    settings = state.settings.merge(cmd.changes)
+            case "reset" | "load" | "scale":
+                if cmd.op == "scale":
+                    settings = state.settings.merge(cmd.changes).scaled()
+                    self.world = World(settings, device=world.device, brains=self.brains)
+                    self.paused = True
+                elif cmd.op == "reset":
+                    settings = (Settings() if cmd.fresh else state.settings).merge(cmd.changes)
                     self.world = World(settings, device=world.device, brains=self.brains)
                 else:
                     self.world = World.restore(cmd.snapshot, world.device, brains=self.brains)
@@ -106,6 +114,8 @@ class Lab:
                 )
             case "save":
                 return {"snapshot": world.snapshot()}
+            case "compare_signals":
+                return {"comparison_signals": world.compare_signals(cmd.steps)}
             case "report":
                 requested = cmd.id if "id" in cmd.model_fields_set else self.selected
                 return {"report": world.report(requested)}
@@ -119,6 +129,7 @@ class Lab:
         self.selected = chosen.id if chosen else None
         return {
             "tick": state.tick,
+            "deliveries": state.deliveries,
             "speed": self.speed,
             "paused": self.paused,
             "revision": self.revision,
@@ -137,7 +148,11 @@ class Lab:
             "rocks": self.world.rocks,
             "season": state.season,
             "remaining": state.settings.season_steps - state.season_age,
-            "swimmers": [s.model_dump(exclude={"brain", "parent", "samples"}) for s in swimmers],
+            "swimmers": [
+                s.model_dump(exclude={"brain", "parent", "samples", "voice"})
+                | ({"sent": s.voice.sent, "heard": s.voice.heard} if s.voice else {})
+                for s in swimmers
+            ],
             "selected": self.selected,
             "brain": self.world.inspect(chosen) if chosen else None,
             "equations": self.world.equations(chosen) if chosen else None,
@@ -168,7 +183,11 @@ def create_app(device: str = "cpu", brains: dict[str, type[CustomBrain]] | None 
                     try:
                         was_paused = lab.paused
                         cmd = Command.model_validate_json(raw)
-                        result = lab.command(cmd)
+                        result = (
+                            await asyncio.to_thread(lab.command, cmd)
+                            if cmd.op == "compare_signals"
+                            else lab.command(cmd)
+                        )
                         if cmd.op in ("place", "mute", "step"):
                             intervention = cmd.op
                         if result:

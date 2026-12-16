@@ -133,6 +133,11 @@ world.mute(swimmer, layer=1, index=0)
 print(world.describe(swimmer))
 ```
 
+## Communication
+
+See [Signal experiments](signals.md) for the browser starting preset,
+signal graphs, delivery comparisons and 10× scaling in every interface.
+
 ## Learning and inheritance
 
 Click **Learning** in the browser to pause the pond. Choose a swimmer from

@@ -40,6 +40,9 @@ import {
   type Metric,
 } from "./lab";
 import { Inspector, Cell } from "./Inspector";
+import standard from "../../configs/signals.json";
+import seasonal from "../../configs/seasonal-moderate.json";
+import reef from "../../configs/night-reef-low-cost.json";
 import { Learning } from "./Learning";
 import {
   HabitatPicker,
@@ -51,6 +54,13 @@ import { GuideButton, ParameterGuide, Slider, type Key } from "./Parameters";
 import { BrainStudio } from "./BrainStudio";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
+
+const presets = [
+  ["Signals · Seasonal Lagoon", standard],
+  ["Seasonal Lagoon · Moderate", seasonal],
+  ["Night Reef · Lower costs", reef],
+  ["Open Pond · Original", {}],
+] as const;
 
 function Controls({
   frame: f,
@@ -215,7 +225,7 @@ function Pond({
           onClick={onConditions}
           title="Set experiment conditions"
         >
-          Conditions{count > 0 && " · " + count}
+          Presets &amp; conditions{count > 0 && " · " + count}
         </button>
       </div>
       {(env === "seasonal" || phase > 0) && !placing && (
@@ -447,7 +457,9 @@ function Chart({ keys, colors }: { keys: string[]; colors: string[] }) {
             );
           const points = history
             .map((m) =>
-              [x(m), 54 - (((m[key] ?? 0) - low) / (high - low)) * 52].join(","),
+              [x(m), 54 - (((m[key] ?? 0) - low) / (high - low)) * 52].join(
+                ",",
+              ),
             )
             .join(" ");
           return (
@@ -557,6 +569,7 @@ function HabitatSetupForm({
   initialTab: "habitat" | "conditions";
 }) {
   const [tab, setTab] = useState<"habitat" | "conditions">(initialTab);
+  const [preset, setPreset] = useState(-1);
   const [env, setEnv] = useState<Environment>(frame.settings.environment);
   const { poison_rate, food_speed, phase_steps, memory, evolve_sensors } =
     frame.settings;
@@ -573,9 +586,23 @@ function HabitatSetupForm({
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
+        if (preset >= 0) {
+          send("reset", {
+            fresh: true,
+            changes: { ...presets[preset][1], seed: Number(data.get("seed")) },
+          });
+          close();
+          return;
+        }
         send("reset", {
           changes: {
             ...conditions,
+            signs:
+              frame.settings.signs === 30
+                ? 30
+                : data.has("communicate")
+                  ? 3
+                  : 0,
             environment: env,
             rock_count: Number(
               data.get("rock_count") ?? frame.settings.rock_count,
@@ -590,42 +617,96 @@ function HabitatSetupForm({
       }}
     >
       <h2>World &amp; conditions</h2>
-      <div className="setup-tabs">
-        <button
-          type="button"
-          aria-pressed={tab === "habitat"}
-          onClick={() => setTab("habitat")}
+      <label>
+        Preset
+        <select
+          value={preset}
+          onChange={(e) => setPreset(Number(e.target.value))}
         >
-          Habitat · {habitats[env][0]}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tab === "conditions"}
-          onClick={() => setTab("conditions")}
-        >
-          Conditions · {conditionCount(conditions)}
-        </button>
-      </div>
-      <div hidden={tab !== "habitat"} onInvalidCapture={() => setTab("habitat")}>
-        <HabitatPicker frame={frame} env={env} onEnv={setEnv} />
-        <label>
-          Random seed
-          <input
-            name="seed"
-            type="number"
-            min="0"
-            max="4294967295"
-            required
-            defaultValue={frame.settings.seed}
-          />
-        </label>
-      </div>
-      <div
-        hidden={tab !== "conditions"}
-        onInvalidCapture={() => setTab("conditions")}
-      >
-        <ConditionsForm settings={conditions} change={changeConditions} />
-      </div>
+          <option value={-1}>Keep my settings</option>
+          {presets.map(([name], i) => (
+            <option key={name} value={i}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {preset >= 0 ? (
+        <>
+          <p>
+            Replaces the habitat, brains and population. The Signals preset
+            includes three signs and silence. Other presets have signals off.
+          </p>
+          <label>
+            Random seed
+            <input
+              name="seed"
+              type="number"
+              required
+              min={0}
+              max={4294967295}
+              defaultValue={frame.settings.seed}
+            />
+          </label>
+        </>
+      ) : (
+        <>
+          <div className="setup-tabs">
+            <button
+              type="button"
+              aria-pressed={tab === "habitat"}
+              onClick={() => setTab("habitat")}
+            >
+              Habitat · {habitats[env][0]}
+            </button>
+            <button
+              type="button"
+              aria-pressed={tab === "conditions"}
+              onClick={() => setTab("conditions")}
+            >
+              Conditions · {conditionCount(conditions)}
+            </button>
+          </div>
+          <div
+            hidden={tab !== "habitat"}
+            onInvalidCapture={() => setTab("habitat")}
+          >
+            <HabitatPicker frame={frame} env={env} onEnv={setEnv} />
+            <label>
+              Random seed
+              <input
+                name="seed"
+                type="number"
+                min="0"
+                max="4294967295"
+                required
+                defaultValue={frame.settings.seed}
+              />
+            </label>
+          </div>
+          <div
+            hidden={tab !== "conditions"}
+            onInvalidCapture={() => setTab("conditions")}
+          >
+            {frame.settings.signs === 30 ? (
+              <p>
+                10× mode · 30 signs and silence. Select a preset to return to
+                standard size.
+              </p>
+            ) : (
+              <label>
+                <input
+                  name="communicate"
+                  type="checkbox"
+                  defaultChecked={frame.settings.signs === 3}
+                />{" "}
+                Communication · 3 signs and silence, free
+              </label>
+            )}
+            <ConditionsForm settings={conditions} change={changeConditions} />
+          </div>
+        </>
+      )}
       <div className="form-actions">
         <small>Replaces the current pond and history.</small>
         <button type="button" onClick={close}>
@@ -659,7 +740,10 @@ function Header({
         EvoLab
       </div>
       <div className="transport">
-        <button title="World & seed reset" onClick={() => setModal("habitat")}>
+        <button
+          title="World, presets & seed reset"
+          onClick={() => setModal("habitat")}
+        >
           <RotateCcw />
         </button>
         <button
@@ -705,7 +789,7 @@ function Header({
           aria-label="Learning and inheritance"
           title="Pause and compare learning and inheritance"
           onClick={() => {
-            update({ report: undefined, error: "" });
+            update({ report: undefined, trial: undefined, error: "" });
             if (!f.paused) send("pause");
             send("report", f.selected ? { id: f.selected } : {});
             setModal("learning");
@@ -803,9 +887,11 @@ function Header({
               Swimmers split at 180 energy and die at 0 energy or age 3,600.
             </p>
             <p>
+              Presets &amp; conditions opens saved setups. Brain Designer can
+              scale each layer tenfold and start one of each built-in type.
               Learning pauses the pond. Compare a swimmer's decisions at birth
-              and now, review its energy history, or follow its offspring.
-              Close the report and press Play to continue.
+              and now, review its energy history, or follow its offspring. Close
+              the report and press Play to continue.
             </p>
             <p>
               Seed {f.settings.seed} · Limit of {f.capacity} swimmers

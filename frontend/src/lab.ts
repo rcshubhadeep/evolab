@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import standard from "../../configs/signals.json";
+import type { Trial } from "./Signals";
 import type { Report } from "./Learning";
 
 export type Point = [number, number];
@@ -101,6 +103,8 @@ export type Conditions = {
 export type Rock = [number, number, number];
 
 export type Swimmer = {
+  sent?: number;
+  heard?: number;
   id: number;
   kind: Kind;
   pos: Point;
@@ -169,6 +173,7 @@ export type Equations = {
 export type Metric = Record<string, number>;
 
 export type Settings = Conditions & {
+  signs: number;
   environment: Environment;
   instinct: InstinctConfig;
   adaptive: AdaptiveConfig;
@@ -222,6 +227,7 @@ export type Frame = {
 type Store = {
   frame?: Frame;
   report?: Report;
+  trial?: Trial | "pending";
   comparison?: { outputs: number[]; label: string };
   history: Metric[];
   error: string;
@@ -266,12 +272,16 @@ export function connect() {
       location.host +
       "/ws",
   );
-  socket.onopen = () =>
+  socket.onopen = () => {
     update({ offline: false, history: [], frame: undefined, error: "" });
+    send("reset", { fresh: true, changes: standard });
+  };
   socket.onclose = () => update({ offline: true });
   socket.onmessage = (event) => {
     const data = JSON.parse(event.data);
-    if (data.error) return update({ error: data.error });
+    if (data.error) return update({ error: data.error, trial: undefined });
+    if (data.comparison_signals)
+      return update({ trial: data.comparison_signals });
     if (data.report) return update({ report: data.report });
     if (data.snapshot) {
       const link = document.createElement("a");

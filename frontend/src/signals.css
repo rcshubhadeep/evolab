@@ -1,0 +1,123 @@
+.learning-report .sg .sg-meter i,
+.learning-report .sg .sg-history i {
+  border-radius: 1px;
+}
+.learning-report .sg .speeds button {
+  flex: none;
+  width: auto;
+  padding: 0 11px;
+}
+.sg .speeds {
+  max-width: 100%;
+  overflow: auto;
+}
+.sg-scroll {
+  max-height: 36vh;
+  overflow: auto;
+  margin: 12px 0;
+}
+.sg table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font:
+    13px Consolas,
+    monospace;
+}
+.sg td,
+.sg th {
+  border-bottom: 1px solid #e1e7eb;
+  padding: 9px 8px;
+}
+.sg th {
+  text-align: right;
+  font:
+    600 12px Inter,
+    sans-serif;
+  white-space: nowrap;
+  text-transform: capitalize;
+}
+.sg th:first-child {
+  text-align: left;
+}
+.sg tbody th:first-child {
+  font-size: 15px;
+}
+.sg thead th {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 1;
+  color: #4c6272;
+}
+.sg-meter {
+  display: grid;
+  grid-template-columns: 1fr 4em;
+  align-items: center;
+  min-width: 120px;
+}
+.sg-meter b {
+  font-weight: 400;
+}
+.sg-meter i {
+  background: #196e89;
+  height: 7px;
+}
+.sg td:nth-child(3) .sg-meter i {
+  background: #845092;
+}
+.sg-history {
+  height: 78px;
+  display: flex;
+  gap: 2px;
+  background: linear-gradient(#e4e8ef 1px, transparent 1px) 0 0/100% 50%;
+  border-bottom: 1px solid #b9c9d4;
+  margin-bottom: 6px;
+}
+.sg-history div {
+  flex: 1;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+}
+.sg-history i {
+  width: 43%;
+  max-width: 26px;
+  background: #196e89;
+}
+.sg-history i + i {
+  background: #845092;
+}
+.sg-axis {
+  height: 2px;
+  background: #d0dce4;
+  position: relative;
+  min-width: 130px;
+}
+.sg-axis:before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -8px;
+  height: 17px;
+  border-left: 1px solid #97aebe;
+}
+.sg-axis i {
+  position: absolute;
+  top: 1px;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 12px;
+  background: white;
+  border: 2px solid #697d91;
+  border-radius: 50%;
+}
+.sg-axis i + i {
+  width: 7px;
+  height: 7px;
+  background: #007a70;
+  border: none;
+}
+.sg .primary {
+  padding: 0 14px;
+}

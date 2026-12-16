@@ -73,6 +73,12 @@ def main():
         help="Print learning and inheritance data as JSON, including archived swimmers",
     )
 
+    inspect_cmd.add_argument(
+        "--compare-signals",
+        type=int,
+        metavar="STEPS",
+        help="Compare normal, muted and shuffled delivery on copies of the pond",
+    )
     for cmd in (serve, run, inspect_cmd):
         cmd.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
         cmd.add_argument(
@@ -83,7 +89,15 @@ def main():
             help="Python file registering one or more CustomBrain classes",
         )
 
+    for command in (run, inspect_cmd):
+        command.add_argument(
+            "--scale-10x",
+            action="store_true",
+            help="Reset with 10x layer widths, 30 signs and one swimmer per type",
+        )
     args = parser.parse_args()
+    if getattr(args, "scale_10x", False) and args.load:
+        parser.error("Use --scale-10x with a config, not a live snapshot")
     if args.mode != "explain" and args.device == "cuda" and not torch.cuda.is_available():
         parser.error("CUDA requires a compatible GPU and CUDA-enabled PyTorch.")
     if args.mode != "explain":
@@ -118,11 +132,19 @@ def main():
         else:
             settings = _load_settings(args.config, parser)
             try:
+                if args.scale_10x:
+                    settings = settings.scaled()
                 world = World(settings, device=args.device)
             except ValueError as exc:
                 parser.error(str(exc))
         if args.steps:
             world.run(args.steps)
+        if args.compare_signals is not None:
+            try:
+                print(json.dumps(world.compare_signals(args.compare_signals)))
+            except ValueError as exc:
+                parser.error(str(exc))
+            return
         if args.report:
             try:
                 print(json.dumps(world.report(args.id)))
@@ -179,6 +201,8 @@ def main():
     else:
         settings = _load_settings(args.config, parser)
         try:
+            if args.scale_10x:
+                settings = settings.scaled()
             if counts:
                 settings = settings.merge(counts)
             world = World(settings, device=args.device)

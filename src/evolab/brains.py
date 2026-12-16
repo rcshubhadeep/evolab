@@ -33,7 +33,7 @@ TRACE_CLIP = 20.0
 MAX_EDGES = 160
 ARRAY_LIMIT = 1e4
 
-HiddenLayers = list[Annotated[int, Field(ge=1, le=MAX_UNITS, strict=True)]]
+HiddenLayers = list[Annotated[int, Field(ge=1, le=MAX_UNITS * 10, strict=True)]]
 
 
 class _ConfigModel(BaseModel):
@@ -156,9 +156,11 @@ def decode_array(obj: Any, expected_shape: tuple[int, ...] | None = None) -> np.
     return arr
 
 
-def layer_shapes(inputs: int, hidden: tuple[int, ...] | list[int]) -> list[tuple[int, int]]:
+def layer_shapes(
+    inputs: int, hidden: tuple[int, ...] | list[int], outputs: int = OUTPUTS
+) -> list[tuple[int, int]]:
     """Return weight matrix shapes (fan_in + 1, fan_out) for every policy layer."""
-    dims = [inputs, *hidden, OUTPUTS]
+    dims = [inputs, *hidden, outputs]
     return [(fan_in + 1, fan_out) for fan_in, fan_out in itertools.pairwise(dims)]
 
 
@@ -169,9 +171,10 @@ def init_policy_layers(
     activation: Activation,
     *,
     eat_bias: float = 0.75,
+    outputs: int = OUTPUTS,
 ) -> list[np.ndarray]:
     """Initialize policy matrices with fan-in scaling, damped turn weights and eat bias."""
-    shapes = layer_shapes(inputs, hidden)
+    shapes = layer_shapes(inputs, hidden, outputs)
     hidden_gain = 1.7 if activation == "tanh" else 1.4
     layers: list[np.ndarray] = []
     for idx, (rows, cols) in enumerate(shapes):
@@ -305,7 +308,9 @@ class MLPBrain:
         if self.plastic is None:
             return 0
         if self.plastic == "output":
-            return int(self.layers[-1].size) + (int(self.value.size) if self.value is not None else 0)
+            return int(self.layers[-1].size) + (
+                int(self.value.size) if self.value is not None else 0
+            )
         return self.total_weights
 
     @classmethod
@@ -318,13 +323,16 @@ class MLPBrain:
         *,
         base_layers: list[np.ndarray] | None = None,
         eat_bias: float = 0.75,
+        outputs: int = OUTPUTS,
     ) -> MLPBrain:
         hidden = tuple(cfg.hidden)
         plastic: Plasticity | None = None if kind == "instinct" else cfg.plastic  # type: ignore[union-attr]
         if base_layers is not None:
             layers = [w.copy() for w in base_layers]
         else:
-            layers = init_policy_layers(rng, inputs, hidden, cfg.activation, eat_bias=eat_bias)
+            layers = init_policy_layers(
+                rng, inputs, hidden, cfg.activation, eat_bias=eat_bias, outputs=outputs
+            )
         born = [w.copy() for w in layers]
         value = None
         born_value = None
@@ -345,9 +353,7 @@ class MLPBrain:
         )
 
     def spawn(self, rng: np.random.Generator, mutation: float) -> MLPBrain:
-        layers = [
-            (w + rng.normal(0.0, mutation, w.shape)).astype(np.float32) for w in self.born
-        ]
+        layers = [(w + rng.normal(0.0, mutation, w.shape)).astype(np.float32) for w in self.born]
         born = [w.copy() for w in layers]
         value = None
         born_value = None
@@ -402,7 +408,9 @@ class MLPBrain:
     def reward_meal(self, gain: float, rate: float) -> None:
         """Apply Adaptive REINFORCE update after a meal and clear traces."""
         scale = float(rate) * (float(gain) / 25.0)
-        targets = [len(self.layers) - 1] if self.plastic == "output" else list(range(len(self.layers)))
+        targets = (
+            [len(self.layers) - 1] if self.plastic == "output" else list(range(len(self.layers)))
+        )
         for idx, z in zip(targets, self.actor_traces, strict=True):
             updated = self.layers[idx] + scale * z
             self.layers[idx] = np.clip(updated, -POLICY_CLIP, POLICY_CLIP).astype(np.float32)
@@ -423,11 +431,15 @@ class MLPBrain:
         for idx, w in enumerate(self.layers):
             src_muted = self.muted[idx - 1] if idx > 0 else None
             dst_muted = self.muted[idx] if idx < len(self.muted) else None
-            connections.append(_top_connections(all_acts[idx], w, src_muted, dst_muted))
+            connections.append(
+                _top_connections(
+                    all_acts[idx], w if dst_muted is not None else w[:, :3], src_muted, dst_muted
+                )
+            )
         return {
             "inputs": x[0].tolist(),
             "layers": layer_acts,
-            "outputs": np.tanh(logits[0]).tolist(),
+            "outputs": np.tanh(logits[0, :3]).tolist(),
             "muted": [list(m) for m in self.muted],
             "activation": self.activation,
             "connections": connections,
@@ -467,12 +479,13 @@ class MLPBrain:
         kind: SingleKind,
         inputs: int,
         cfg: SingleConfig,
+        outputs: int = OUTPUTS,
     ) -> MLPBrain:
         if not isinstance(data, dict):
             raise TypeError("Invalid brain snapshot")
         hidden = tuple(cfg.hidden)
         plastic: Plasticity | None = None if kind == "instinct" else cfg.plastic  # type: ignore[union-attr]
-        shapes = layer_shapes(inputs, hidden)
+        shapes = layer_shapes(inputs, hidden, outputs)
         raw_layers = data.get("layers")
         raw_born = data.get("born")
         if (
@@ -619,9 +632,14 @@ class HybridBrain:
         rng: np.random.Generator,
         inputs: int,
         cfg: HybridConfig,
+        outputs: int = OUTPUTS,
     ) -> HybridBrain:
-        instinct = MLPBrain.create(rng, "instinct", inputs, cfg.instinct_config, eat_bias=0.75)
-        learner = MLPBrain.create(rng, cfg.learner, inputs, cfg.learner_config, eat_bias=0.0)
+        instinct = MLPBrain.create(
+            rng, "instinct", inputs, cfg.instinct_config, eat_bias=0.75, outputs=outputs
+        )
+        learner = MLPBrain.create(
+            rng, cfg.learner, inputs, cfg.learner_config, eat_bias=0.0, outputs=outputs
+        )
         return cls(instinct=instinct, learner=learner, beta=cfg.beta)
 
     def spawn(self, rng: np.random.Generator, mutation: float) -> HybridBrain:
@@ -666,7 +684,7 @@ class HybridBrain:
         return {
             "inputs": x[0].tolist(),
             "layers": [*inst_info["layers"], *learn_info["layers"]],
-            "outputs": np.tanh(combined).tolist(),
+            "outputs": np.tanh(combined[:3]).tolist(),
             "muted": [list(m) for m in self.muted],
             "activation": f"{self.instinct.activation} + {self.learner.activation}",
             "connections": [],
@@ -689,17 +707,27 @@ class HybridBrain:
         }
 
     @classmethod
-    def from_state(cls, data: Any, *, inputs: int, cfg: HybridConfig) -> HybridBrain:
+    def from_state(
+        cls, data: Any, *, inputs: int, cfg: HybridConfig, outputs: int = OUTPUTS
+    ) -> HybridBrain:
         if not isinstance(data, dict):
             raise TypeError("Invalid hybrid brain snapshot")
         beta = _finite_float(data.get("beta", cfg.beta))
         if beta < 0.0 or beta > 1.0:
             raise ValueError("Hybrid beta must be between 0 and 1")
         instinct = MLPBrain.from_state(
-            data.get("instinct"), kind="instinct", inputs=inputs, cfg=cfg.instinct_config
+            data.get("instinct"),
+            kind="instinct",
+            inputs=inputs,
+            cfg=cfg.instinct_config,
+            outputs=outputs,
         )
         learner = MLPBrain.from_state(
-            data.get("learner"), kind=cfg.learner, inputs=inputs, cfg=cfg.learner_config
+            data.get("learner"),
+            kind=cfg.learner,
+            inputs=inputs,
+            cfg=cfg.learner_config,
+            outputs=outputs,
         )
         return cls(instinct=instinct, learner=learner, beta=beta)
 
@@ -909,9 +937,9 @@ def step_predictive(
                 np.stack([brains[i].critic_traces[-1] for i in prev_indices])
             ).to(device)
         else:
-            z_v = torch.from_numpy(
-                np.stack([brains[i].critic_traces[0] for i in prev_indices])
-            ).to(device)
+            z_v = torch.from_numpy(np.stack([brains[i].critic_traces[0] for i in prev_indices])).to(
+                device
+            )
         value_w[idx_t] = (value_w[idx_t] + cfg.critic_rate * delta_t * z_v).clamp(
             -VALUE_CLIP, VALUE_CLIP
         )
@@ -1079,7 +1107,9 @@ class CustomBrain(ABC):
             "plastic": self.plastic_weights,
         }
 
-    def equations(self, swimmer_info: dict[str, Any], settings_info: dict[str, Any]) -> dict[str, Any]:
+    def equations(
+        self, swimmer_info: dict[str, Any], settings_info: dict[str, Any]
+    ) -> dict[str, Any]:
         return {
             "sections": [
                 {

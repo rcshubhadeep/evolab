@@ -39,17 +39,22 @@ const TEMPLATES: [string, number[]][] = [
 ];
 
 const ROLE_DESC: Record<BuiltinKind, string> = {
-  hybrid: "Fixed Instinct backbone + plastic learner (μ_inst + β·μ_learn), β evolves at birth",
-  predictive: "Online TD(λ) actor-critic with value head V(s), updates every step",
-  adaptive: "Meal-triggered REINFORCE with eligibility traces, updates on meals",
-  instinct: "Fixed weights during life, improves only across generations via mutation",
+  hybrid:
+    "Fixed Instinct backbone + plastic learner (μ_inst + β·μ_learn), β evolves at birth",
+  predictive:
+    "Online TD(λ) actor-critic with value head V(s), updates every step",
+  adaptive:
+    "Meal-triggered REINFORCE with eligibility traces, updates on meals",
+  instinct:
+    "Fixed weights during life, improves only across generations via mutation",
 };
 
-function clampWidth(n: number) {
+function clampWidth(n: number, MAX_UNITS: number) {
   return Math.max(1, Math.min(MAX_UNITS, Math.round(n)));
 }
 
 function LayerChipBar({
+  limit: MAX_UNITS,
   label,
   hidden,
   onChange,
@@ -59,6 +64,7 @@ function LayerChipBar({
   hidden: number[];
   onChange: (next: number[]) => void;
   showTemplates?: boolean;
+  limit: number;
 }) {
   const step = (idx: number, dir: 1 | -1) => {
     const cur = hidden[idx];
@@ -75,14 +81,17 @@ function LayerChipBar({
             ? -4
             : -1;
     const next = [...hidden];
-    next[idx] = clampWidth(cur + delta);
+    next[idx] = clampWidth(cur + delta, MAX_UNITS);
     onChange(next);
   };
   return (
     <div className="layer-editor">
       <div className="design-label-row">
         <span className="design-label" title={brainGuides.hidden.effect}>
-          {label} <small>(0–{MAX_LAYERS} layers, 1–{MAX_UNITS} units)</small>
+          {label}{" "}
+          <small>
+            (0–{MAX_LAYERS} layers, 1–{MAX_UNITS} units)
+          </small>
         </span>
         {showTemplates && (
           <div className="template-pills">
@@ -104,7 +113,7 @@ function LayerChipBar({
       </div>
       <div className="layer-chips">
         {hidden.length === 0 ? (
-          <span className="linear-badge">Linear (sensors → 3 outputs)</span>
+          <span className="linear-badge">Linear (no hidden layers)</span>
         ) : (
           hidden.map((width, idx) => (
             <div className="layer-chip" key={idx}>
@@ -236,18 +245,20 @@ function ParamInput({
 }
 
 function ArchitectureDiagram({
+  outputs,
   kind,
   inputs,
   draft,
 }: {
   kind: BuiltinKind;
   inputs: number;
+  outputs: number;
   draft: BrainDraft;
 }) {
   if (kind === "hybrid") {
     const cfg = draft.hybrid;
-    const instDims = [inputs, ...cfg.instinct_hidden, 3];
-    const lrnDims = [inputs, ...cfg.learner_hidden, 3];
+    const instDims = [inputs, ...cfg.instinct_hidden, outputs];
+    const lrnDims = [inputs, ...cfg.learner_hidden, outputs];
     const maxCols = Math.max(instDims.length, lrnDims.length) + 1;
     const W = 540;
     const H = 176;
@@ -386,14 +397,7 @@ function ArchitectureDiagram({
         )}
         {/* Shared sensor input block */}
         <g transform={`translate(54 ${H / 2})`}>
-          <rect
-            x={-24}
-            y={-22}
-            width={48}
-            height={44}
-            rx={5}
-            fill="#182f48"
-          />
+          <rect x={-24} y={-22} width={48} height={44} rx={5} fill="#182f48" />
           <text y={-2} textAnchor="middle" fill="#ffffff" className="diag-num">
             {inputs}
           </text>
@@ -421,7 +425,7 @@ function ArchitectureDiagram({
             β={cfg.beta.toFixed(2)}
           </text>
           <text y={38} textAnchor="middle" className="diag-sub">
-            3 actions{cfg.learner === "predictive" ? " + V" : ""}
+            {outputs} outputs{cfg.learner === "predictive" ? " + V" : ""}
           </text>
         </g>
       </svg>
@@ -429,7 +433,7 @@ function ArchitectureDiagram({
   }
 
   const cfg = draft[kind];
-  const dims = [inputs, ...cfg.hidden, 3];
+  const dims = [inputs, ...cfg.hidden, outputs];
   const W = 540;
   const H = 132;
   const color = kindColor(kind).ui;
@@ -451,7 +455,8 @@ function ArchitectureDiagram({
         const x2 = xs[idx + 1];
         const wCount = (fanIn + 1) * fanOut;
         const isPlastic =
-          plastic === "all" || (plastic === "output" && idx === dims.length - 2);
+          plastic === "all" ||
+          (plastic === "output" && idx === dims.length - 2);
         return (
           <g key={idx}>
             <line
@@ -518,8 +523,8 @@ function ArchitectureDiagram({
                 ? "sensors"
                 : isOut
                   ? kind === "predictive"
-                    ? "3 + V(s)"
-                    : "actions"
+                    ? outputs + " + V(s)"
+                    : "outputs"
                   : cfg.activation}
             </text>
           </g>
@@ -560,7 +565,10 @@ export function BrainStudio({
     custom: structuredClone(frame.settings.custom),
   }));
 
-  const inputs = inputCount(frame.settings);
+  const scale = frame.settings.signs === 30 ? 10 : 1;
+  const limit = MAX_UNITS * scale;
+  const inputs = inputCount(frame.settings) + frame.settings.signs;
+  const outputs = frame.settings.signs ? frame.settings.signs + 4 : 3;
   const round = (n: number) => Number(n.toFixed(4));
   const total =
     draft.hybrid.count +
@@ -591,22 +599,45 @@ export function BrainStudio({
     }));
   };
 
+  const billed = (kind: BuiltinKind) => {
+    const units = (v: number) => Math.ceil(v / scale);
+    const n = inputCount(frame.settings);
+    if (kind === "hybrid")
+      return hybridWeightCounts(n, {
+        ...draft.hybrid,
+        instinct_hidden: draft.hybrid.instinct_hidden.map(units),
+        learner_hidden: draft.hybrid.learner_hidden.map(units),
+      });
+    const cfg = draft[kind];
+    return weightCounts(
+      n,
+      cfg.hidden.map(units),
+      kind === "predictive",
+      kind === "instinct" ? "none" : (cfg as AdaptiveConfig).plastic,
+    );
+  };
   const statsFor = (kind: BuiltinKind) => {
-    if (kind === "hybrid") return hybridWeightCounts(inputs, draft.hybrid);
+    if (kind === "hybrid")
+      return hybridWeightCounts(inputs, draft.hybrid, outputs);
     const cfg = draft[kind];
     return weightCounts(
       inputs,
       cfg.hidden,
       kind === "predictive",
       kind === "instinct" ? "none" : (cfg as AdaptiveConfig).plastic,
+      outputs,
     );
   };
 
   const summaryTag = (kind: BuiltinKind) => {
     if (kind === "hybrid") {
       const h = draft.hybrid;
-      const a = h.instinct_hidden.length ? `[${h.instinct_hidden.join(",")}]` : "Lin";
-      const b = h.learner_hidden.length ? `[${h.learner_hidden.join(",")}]` : "Lin";
+      const a = h.instinct_hidden.length
+        ? `[${h.instinct_hidden.join(",")}]`
+        : "Lin";
+      const b = h.learner_hidden.length
+        ? `[${h.learner_hidden.join(",")}]`
+        : "Lin";
       return `${a}+${b} · ${h.learner.slice(0, 4)} · β=${h.beta.toFixed(2)}`;
     }
     const cfg = draft[kind];
@@ -617,6 +648,7 @@ export function BrainStudio({
 
   const exportDesign = () => {
     const payload = {
+      signs: frame.settings.signs,
       instinct: draft.instinct,
       adaptive: draft.adaptive,
       predictive: draft.predictive,
@@ -626,11 +658,15 @@ export function BrainStudio({
     const link = document.createElement("a");
     link.download = "evolab-brains.json";
     link.href = URL.createObjectURL(
-      new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }),
+      new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json",
+      }),
     );
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    setNotice("Downloaded evolab-brains.json (compatible with evolab run --config).");
+    setNotice(
+      "Downloaded evolab-brains.json (compatible with evolab run --config).",
+    );
   };
 
   const importDesign = async (file: File) => {
@@ -638,8 +674,12 @@ export function BrainStudio({
       const data = JSON.parse(await file.text());
       if (!data || typeof data !== "object") throw Error();
       setDraft((prev) => ({
-        instinct: data.instinct ? { ...prev.instinct, ...data.instinct } : prev.instinct,
-        adaptive: data.adaptive ? { ...prev.adaptive, ...data.adaptive } : prev.adaptive,
+        instinct: data.instinct
+          ? { ...prev.instinct, ...data.instinct }
+          : prev.instinct,
+        adaptive: data.adaptive
+          ? { ...prev.adaptive, ...data.adaptive }
+          : prev.adaptive,
         predictive: data.predictive
           ? { ...prev.predictive, ...data.predictive }
           : prev.predictive,
@@ -653,9 +693,11 @@ export function BrainStudio({
   };
 
   const activeStats = statsFor(selected);
-  const thinkCost = round(activeStats.hiddenUnits * frame.settings.thinking);
+  const thinkCost = round(
+    (activeStats.hiddenUnits / scale) * frame.settings.thinking,
+  );
   const upkeepCost = round(
-    (activeStats.plastic * frame.settings.learning) / 1000,
+    (billed(selected).plastic * frame.settings.learning) / 1000,
   );
   const totalBrainCost = round(thinkCost + upkeepCost);
   const customNames = Array.from(
@@ -684,12 +726,29 @@ export function BrainStudio({
         <div>
           <h2>Brain Designer</h2>
           <small>
-            Configure up to {MAX_LAYERS} hidden layers × {MAX_UNITS} units per
-            type. All PyTorch inference and backprop run in Python.
+            {scale === 1
+              ? "10× scales every layer and resets to four swimmers with 30 free signs."
+              : "10× active · 30 free signs · billed at original widths."}
           </small>
         </div>
         <div className="studio-io">
-          <button type="button" onClick={exportDesign} title="Export brain design JSON">
+          {scale === 1 && (
+            <button
+              type="button"
+              title="Multiply all built-in layer widths by ten, reset with one of each and pause"
+              onClick={() => {
+                send("scale", { changes: draft });
+                close();
+              }}
+            >
+              10× brains &amp; reset
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={exportDesign}
+            title="Export brain design JSON"
+          >
             <Download /> Export JSON
           </button>
           <button
@@ -720,7 +779,10 @@ export function BrainStudio({
         <div className="studio-rail">
           <div className="start-total">
             Population &amp; comparison
-            <output aria-live="polite" className={overLimit ? "over-limit" : ""}>
+            <output
+              aria-live="polite"
+              className={overLimit ? "over-limit" : ""}
+            >
               {total} / {frame.capacity}
             </output>
           </div>
@@ -752,8 +814,8 @@ export function BrainStudio({
             {BUILTIN_KINDS.map((kind) => {
               const st = statsFor(kind);
               const cost = round(
-                st.hiddenUnits * frame.settings.thinking +
-                  (st.plastic * frame.settings.learning) / 1000,
+                (st.hiddenUnits / scale) * frame.settings.thinking +
+                  (billed(kind).plastic * frame.settings.learning) / 1000,
               );
               const active = selected === kind;
               return (
@@ -767,8 +829,8 @@ export function BrainStudio({
                     <strong className={kind + " capitalize"}>{kind}</strong>
                     <span className="rail-arch">{summaryTag(kind)}</span>
                     <small>
-                      {st.total.toLocaleString()}w · {st.plastic.toLocaleString()}p ·{" "}
-                      {cost}/step
+                      {st.total.toLocaleString()}w ·{" "}
+                      {st.plastic.toLocaleString()}p · {cost}/step
                     </small>
                   </div>
                   <input
@@ -840,7 +902,12 @@ export function BrainStudio({
             <small>{ROLE_DESC[selected]}</small>
           </div>
 
-          <ArchitectureDiagram kind={selected} inputs={inputs} draft={draft} />
+          <ArchitectureDiagram
+            outputs={outputs}
+            kind={selected}
+            inputs={inputs}
+            draft={draft}
+          />
 
           {selected === "hybrid" ? (
             <div className="hybrid-controls">
@@ -870,7 +937,9 @@ export function BrainStudio({
                       updateKind("hybrid", { beta: Number(e.target.value) })
                     }
                   />
-                  <small>Mutates at birth so evolution tunes Instinct vs. Learning</small>
+                  <small>
+                    Mutates at birth so evolution tunes Instinct vs. Learning
+                  </small>
                 </div>
               </div>
 
@@ -879,6 +948,7 @@ export function BrainStudio({
                   Instinct pathway (fixed · 0 upkeep)
                 </div>
                 <LayerChipBar
+                  limit={limit}
                   label="Instinct layers"
                   hidden={draft.hybrid.instinct_hidden}
                   showTemplates
@@ -914,6 +984,7 @@ export function BrainStudio({
                   Learner pathway ({draft.hybrid.learner} · plastic)
                 </div>
                 <LayerChipBar
+                  limit={limit}
                   label="Learner layers"
                   hidden={draft.hybrid.learner_hidden}
                   showTemplates
@@ -1024,6 +1095,7 @@ export function BrainStudio({
           ) : (
             <div className="single-controls">
               <LayerChipBar
+                limit={limit}
                 label="Hidden layers"
                 hidden={draft[selected].hidden}
                 showTemplates
@@ -1158,7 +1230,19 @@ export function BrainStudio({
       </div>
 
       <div className="form-actions">
-        <small>Applying brain designs resets the pond with these starting counts.</small>
+        {scale === 1 ? (
+          <>
+            <small>
+              Apply uses your starting counts. Both reset options replace the
+              current pond and history.
+            </small>
+          </>
+        ) : (
+          <small>
+            10× mode · 30 signs + silence · charged at baseline width. Use the
+            population + controls to introduce swimmers.
+          </small>
+        )}
         <button type="button" onClick={close}>
           Cancel
         </button>

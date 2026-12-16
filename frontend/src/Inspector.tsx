@@ -56,18 +56,49 @@ export function Cell({ kind }: { kind: Kind }) {
         {/* Type-specific dorsal core */}
         {kind === "hybrid" ? (
           <>
-            <circle cx="0.6" cy="-1.7" r="1.4" fill="currentColor" stroke="none" />
-            <circle cx="0.6" cy="1.7" r="1.4" fill="currentColor" fillOpacity=".55" strokeWidth="1" />
+            <circle
+              cx="0.6"
+              cy="-1.7"
+              r="1.4"
+              fill="currentColor"
+              stroke="none"
+            />
+            <circle
+              cx="0.6"
+              cy="1.7"
+              r="1.4"
+              fill="currentColor"
+              fillOpacity=".55"
+              strokeWidth="1"
+            />
           </>
         ) : kind === "predictive" ? (
           <>
             <circle cx="0.8" cy="0" r="2.5" strokeWidth="1.1" />
-            <circle cx="0.8" cy="0" r="1.05" fill="currentColor" stroke="none" />
+            <circle
+              cx="0.8"
+              cy="0"
+              r="1.05"
+              fill="currentColor"
+              stroke="none"
+            />
           </>
         ) : kind === "adaptive" ? (
           <>
-            <circle cx="2.4" cy="0" r="1.25" fill="currentColor" stroke="none" />
-            <circle cx="-1.4" cy="0" r="1.05" fill="currentColor" stroke="none" />
+            <circle
+              cx="2.4"
+              cy="0"
+              r="1.25"
+              fill="currentColor"
+              stroke="none"
+            />
+            <circle
+              cx="-1.4"
+              cy="0"
+              r="1.05"
+              fill="currentColor"
+              stroke="none"
+            />
           </>
         ) : (
           <circle cx="1" cy="0" r="1.5" fill="currentColor" stroke="none" />
@@ -95,6 +126,7 @@ const mixedLabels = [
   "Rock F",
   "Rock R",
 ];
+import { sign } from "./Signals";
 const outputs = ["Turn", "Thrust", "Eat"];
 
 function NetworkMap({
@@ -118,9 +150,7 @@ function NetworkMap({
           <span>
             Learner blend <b>β = {b.hybrid.beta.toFixed(3)}</b>
           </span>
-          <small>
-            {b.hybrid.learner} residual · μ = μ_inst + β·μ_learn
-          </small>
+          <small>{b.hybrid.learner} residual · μ = μ_inst + β·μ_learn</small>
         </div>
         <NetworkMap
           brain={b.hybrid.instinct}
@@ -156,6 +186,7 @@ function NetworkMap({
       : mixedLabels.slice(0, settings.environment === "archipelago" ? 12 : 9)),
     ...(settings.poison_rate ? ["Tox L", "Tox F", "Tox R"] : []),
     ...(settings.memory ? ["Mem L", "Mem F", "Mem R"] : []),
+    ...Array.from({ length: settings.signs }, (_, i) => "Sign " + (i + 1)),
   ];
 
   const columns: number[][] = [b.inputs, ...b.layers, b.outputs];
@@ -239,7 +270,7 @@ function NetworkMap({
               send("mute", { id, layer: layerOffset + hiddenIdx, index: i });
             const disabled = isHidden && !!b.muted[hiddenIdx]?.[i];
             const label = isInput
-              ? inputLabels[i] ?? `In ${i + 1}`
+              ? (inputLabels[i] ?? `In ${i + 1}`)
               : isOutput
                 ? outputs[i]
                 : b.layers.length > 1
@@ -421,6 +452,20 @@ export function Inspector({ frame: f }: { frame: Frame }) {
               Offspring<b>{s.offspring}</b>
             </span>
           </div>
+          {s.sent !== undefined && (
+            <div className="vision">
+              <span>
+                Sent <b>{sign(s.sent)}</b>
+              </span>
+              <span>
+                Heard <b>{sign(s.heard ?? 0)}</b>
+              </span>
+              <small>
+                {f.settings.signs} signs · free
+                {f.settings.signs === 30 ? " · 10× network" : ""}
+              </small>
+            </div>
+          )}
           {(f.settings.evolve_sensors || f.settings.phase_steps > 0) && (
             <div className="vision">
               <span>

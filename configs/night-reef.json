@@ -1,0 +1,13 @@
+{
+  "environment": "archipelago",
+  "poison_rate": 0.15,
+  "phase_steps": 200,
+  "instinct": { "hidden": [16], "activation": "relu" },
+  "adaptive": { "hidden": [16], "activation": "relu" },
+  "predictive": { "hidden": [16, 16], "activation": "relu" },
+  "hybrid": {
+    "instinct_hidden": [16],
+    "learner_hidden": [16, 16],
+    "learner_activation": "relu"
+  }
+}

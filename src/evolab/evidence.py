@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import signals
 from .brains import HybridBrain, MLPBrain, policy_logits
 from .habitats import CAP
 
@@ -25,6 +26,8 @@ class Sample(Entry):
     meals: int = Field(ge=0)
     poison: int = Field(ge=0)
     drift: float | None
+    sent: int = 0
+    heard: int = 0
 
 
 class Traits(Entry):
@@ -42,6 +45,7 @@ class Response(Entry):
 class Origin(Entry):
     id: int
     traits: Traits
+    signals: dict | None = None
     responses: list[Response] = Field(max_length=10)
     mutation_rms: float | None
 
@@ -58,6 +62,7 @@ class Record(Entry):
     end: Literal["alive", "energy", "age"]
     tick: int
     costs: dict[str, float]
+    signals: dict | None = None
 
 
 def _matrices(brain, birth: bool):
@@ -81,6 +86,8 @@ def _rms(left, right):
 def sample(s: Swimmer) -> Sample:
     return Sample(
         age=s.age,
+        sent=sum(s.voice.counts[1:]) if s.voice else 0,
+        heard=sum(s.voice.received[1:]) if s.voice else 0,
         energy=s.energy,
         meals=s.meals,
         poison=s.poison_meals,
@@ -105,15 +112,15 @@ def _cues(cfg: Settings):
     if cfg.environment != "pond":
         channels.append(("Spores", 6))
     if cfg.poison_rate:
-        channels.append(("Poison", cfg.inputs - (6 if cfg.memory else 3)))
+        channels.append(("Poison", cfg.inputs - cfg.signs - (6 if cfg.memory else 3)))
     for food, offset in channels:
-        for direction, signals in (
+        for direction, readings in (
             ("left", (0.8, 0.4, 0)),
             ("ahead", (0.4, 0.8, 0.4)),
             ("right", (0, 0.4, 0.8)),
         ):
             x = neutral.copy()
-            x[offset : offset + 3] = signals
+            x[offset : offset + 3] = readings
             yield f"{food} {direction}", x
 
 
@@ -125,7 +132,7 @@ def responses(s: Swimmer, cfg: Settings) -> list[Response]:
     birth = np.tanh(policy_logits(s.brain, x, birth=True))
     current = np.tanh(policy_logits(s.brain, x, birth=False))
     return [
-        Response(cue=name, birth=a.tolist(), current=b.tolist())
+        Response(cue=name, birth=a[:3].tolist(), current=b[:3].tolist())
         for name, a, b in zip(names, birth, current, strict=True)
     ]
 
@@ -135,6 +142,7 @@ def origin(parent: Swimmer, child: Swimmer, cfg: Settings) -> Origin:
     return Origin(
         id=parent.id,
         traits=_traits(parent),
+        signals=signals.probe(parent, cfg),
         responses=responses(parent, cfg),
         mutation_rms=_rms(_matrices(parent.brain, True), _matrices(child.brain, True)),
     )
@@ -149,6 +157,7 @@ def record(s: Swimmer, world: World, end="alive") -> Record:
         generation=s.generation,
         offspring=s.offspring,
         traits=_traits(s),
+        signals=signals.probe(s, world.state.settings),
         parent=s.parent,
         samples=samples,
         responses=responses(s, world.state.settings),
@@ -185,6 +194,8 @@ def report(world: World, swimmer_id: int | None = None) -> dict:
     expected = (1 - cfg.poison_rate) * edible + cfg.poison_rate * values.get("poison", 0)
     return {
         "tick": state.tick,
+        "signs": cfg.signs,
+        "deliveries": state.deliveries,
         "roster": roster,
         "creature": entry.model_dump(mode="json") if entry else None,
         "population": {

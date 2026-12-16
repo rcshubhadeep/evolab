@@ -1,0 +1,7 @@
+{
+  "environment": "seasonal",
+  "regen": 5,
+  "thinking": 0.002,
+  "learning": 0.1,
+  "signs": 3
+}

@@ -1,4 +1,9 @@
 {
+  "signs": {
+    "label": "Communication",
+    "effect": "Zero disables signals. Three signs plus silence are free. Thirty signs selects 10x accounting. Each swimmer hears the nearest neighbour within 125 units one step later.",
+    "selection": "The signs carry no assigned meaning or reward. A swimmer can use or ignore them."
+  },
   "poison_rate": {
     "label": "Poisonous food",
     "effect": "Fraction of new food that is toxic. Each toxic meal costs 18 energy, reversing Adaptive updates and giving Predictive swimmers a sharp negative reward.",

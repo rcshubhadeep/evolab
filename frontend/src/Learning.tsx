@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { kindColor, send, useLab } from "./lab";
 import "./learning.css";
+import { Signals, type Voice } from "./Signals";
 
 type Sample = {
   age: number;
@@ -8,6 +9,8 @@ type Sample = {
   meals: number;
   poison: number;
   drift: number | null;
+  sent: number;
+  heard: number;
 };
 type Traits = { sight: number; spread: number; beta: number | null };
 type Response = { cue: string; birth: number[]; current: number[] };
@@ -20,6 +23,7 @@ type Entry = {
 type Life = Entry & {
   tick: number;
   offspring: number;
+  signals: Voice | null;
   samples: Sample[];
   traits: Traits;
   costs: Record<string, number>;
@@ -29,9 +33,12 @@ type Life = Entry & {
     traits: Traits;
     responses: Response[];
     mutation_rms: number | null;
+    signals: Voice | null;
   } | null;
 };
 export type Report = {
+  signs: number;
+  deliveries: number;
   tick: number;
   creature: Life | null;
   roster: (Entry & { parent: number | null })[];
@@ -438,7 +445,13 @@ export function Learning() {
       ) : (
         <>
           <nav aria-label="Report sections">
-            {["Decisions", "Lifetime", "Inheritance", "Population"].map((t) => (
+            {[
+              "Decisions",
+              "Signals",
+              "Lifetime",
+              "Inheritance",
+              "Population",
+            ].map((t) => (
               <button
                 key={t}
                 disabled={!life && t !== "Population"}
@@ -472,7 +485,9 @@ export function Learning() {
                   </span>
                 )}
               </div>
-              {tab === "Lifetime" ? (
+              {tab === "Signals" ? (
+                <Signals key={life.id} report={report} life={life} />
+              ) : tab === "Lifetime" ? (
                 <Lifetime key={life.id} life={life} />
               ) : (
                 <>

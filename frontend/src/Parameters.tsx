@@ -41,7 +41,9 @@ export function inputCount(settings: Frame["settings"]) {
       : settings.environment === "archipelago"
         ? 12
         : 9;
-  return base + 3 * (Number(settings.poison_rate > 0) + Number(settings.memory));
+  return (
+    base + 3 * (Number(settings.poison_rate > 0) + Number(settings.memory))
+  );
 }
 
 export function weightCounts(
@@ -49,14 +51,15 @@ export function weightCounts(
   hidden: number[],
   hasValue: boolean,
   plastic: "none" | "output" | "all",
+  outputs = 3,
 ) {
-  const dims = [inputs, ...hidden, 3];
+  const dims = [inputs, ...hidden, outputs];
   let total = 0;
   for (let i = 0; i < dims.length - 1; i++) {
     total += (dims[i] + 1) * dims[i + 1];
   }
   const lastIn = hidden.length ? hidden.at(-1)! : inputs;
-  const outWeights = (lastIn + 1) * 3;
+  const outWeights = (lastIn + 1) * outputs;
   const valWeights = hasValue ? lastIn + 1 : 0;
   total += valWeights;
   const plasticWeights =
@@ -72,13 +75,21 @@ export function weightCounts(
 export function hybridWeightCounts(
   inputs: number,
   cfg: Frame["settings"]["hybrid"],
+  outputs = 3,
 ) {
-  const inst = weightCounts(inputs, cfg.instinct_hidden, false, "none");
+  const inst = weightCounts(
+    inputs,
+    cfg.instinct_hidden,
+    false,
+    "none",
+    outputs,
+  );
   const lrn = weightCounts(
     inputs,
     cfg.learner_hidden,
     cfg.learner === "predictive",
     cfg.plastic,
+    outputs,
   );
   return {
     total: inst.total + lrn.total,
@@ -94,15 +105,16 @@ function example(name: Key, f: Frame) {
   const { living, movement, thinking, learning } = f.settings;
   const round = (n: number) => Number(n.toFixed(4));
   const inputs = inputCount(f.settings);
+  const base = (n: number) => (f.settings.signs === 30 ? Math.ceil(n / 10) : n);
   const adap = weightCounts(
     inputs,
-    f.settings.adaptive.hidden,
+    f.settings.adaptive.hidden.map(base),
     false,
     f.settings.adaptive.plastic,
   );
   const pred = weightCounts(
     inputs,
-    f.settings.predictive.hidden,
+    f.settings.predictive.hidden.map(base),
     true,
     f.settings.predictive.plastic,
   );
