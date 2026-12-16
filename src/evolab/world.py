@@ -21,6 +21,8 @@ class Model(BaseModel):
 
 class Settings(Model):
     seed: int = Field(default=42, ge=0, le=2**32 - 1)
+    initial_adaptive: int = Field(default=9, ge=0, le=CAP, strict=True)
+    initial_instinct: int = Field(default=9, ge=0, le=CAP, strict=True)
     food: int = Field(default=115, ge=0, le=300)
     regen: float = Field(default=3, ge=0, le=20)
     nutrition: float = Field(default=26, ge=1, le=60)
@@ -29,6 +31,12 @@ class Settings(Model):
     thinking: float = Field(default=0.004, ge=0, le=0.04)
     learning: float = Field(default=1, ge=0, le=20)
     mutation: float = Field(default=0.06, ge=0, le=0.3)
+
+    @model_validator(mode="after")
+    def check_population(self):
+        if self.initial_adaptive + self.initial_instinct > CAP:
+            raise ValueError(f"Starting population cannot exceed {CAP}")
+        return self
 
 
 class Swimmer(Model):
@@ -69,14 +77,25 @@ class State(Model):
 
 
 class World:
-    def __init__(self, settings: Settings | None = None, pairs=9, device="cpu"):
-        self.state = State(settings=settings or Settings())
+    def __init__(self, settings: Settings | None = None, pairs: int | None = None, device="cpu"):
+        settings = settings or Settings()
+        if pairs is not None:
+            settings = Settings.model_validate(
+                settings.model_dump() | {"initial_adaptive": pairs, "initial_instinct": pairs}
+            )
+        self.state = State(settings=settings)
         self.device = device
         self.rng = np.random.default_rng(self.state.settings.seed)
         self.refill(self.state.settings.food)
-        for _ in range(pairs):
+        # Match starting weights wherever possible, preserving the seeded pair order.
+        matched = min(settings.initial_adaptive, settings.initial_instinct)
+        for _ in range(matched):
             first = self.add("instinct")
             self.add("adaptive", first.brain.model_copy(deep=True))
+        for _ in range(settings.initial_adaptive - matched):
+            self.add("adaptive")
+        for _ in range(settings.initial_instinct - matched):
+            self.add("instinct")
 
     def snapshot(self):
         self.state.random_state = self.rng.bit_generator.state
@@ -99,8 +118,11 @@ class World:
         state = self.state
         old = state.settings
         updated = Settings.model_validate(old.model_dump() | changes)
-        if updated.seed != old.seed:
-            raise ValueError("Reset to change seed")
+        if any(
+            getattr(updated, key) != getattr(old, key)
+            for key in ("seed", "initial_adaptive", "initial_instinct")
+        ):
+            raise ValueError("Reset to change seed or starting population")
         state.settings = updated
         del state.food[updated.food :]
         self.refill(max(0, updated.food - old.food))

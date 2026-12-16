@@ -76,3 +76,32 @@ def test_mutation():
     rng = np.random.default_rng(0)
     parent = Brain.create(rng)
     assert Brain.create(rng, parent, 0.1).motor != parent.motor
+
+
+@pytest.mark.parametrize("adaptive, instinct", [(0, 0), (96, 0), (0, 12), (3, 1), (2, 7)])
+def test_initial_counts(adaptive, instinct):
+    settings = Settings(initial_adaptive=adaptive, initial_instinct=instinct)
+    world = World(settings)
+    assert world.metrics()["adaptive"] == adaptive
+    assert world.metrics()["instinct"] == instinct
+    swimmers = world.state.swimmers
+    for i in range(0, 2 * min(adaptive, instinct), 2):
+        assert swimmers[i].brain == swimmers[i + 1].brain
+        assert swimmers[i].brain is not swimmers[i + 1].brain
+    assert world.snapshot() == World(settings).snapshot()
+    world.step()
+    assert World.restore(world.snapshot()).state.settings == settings
+
+
+def test_original_pairs_preserve_seed_order():
+    assert World(pairs=9).snapshot() == World().snapshot()
+    assert (
+        World(pairs=2).snapshot()
+        == World(Settings(initial_adaptive=2, initial_instinct=2)).snapshot()
+    )
+
+
+@pytest.mark.parametrize("adaptive, instinct", [(96, 1), (-1, 3), (0, 0.5), (True, 0)])
+def test_invalid_starting_counts(adaptive, instinct):
+    with pytest.raises(ValueError):
+        Settings(initial_adaptive=adaptive, initial_instinct=instinct)

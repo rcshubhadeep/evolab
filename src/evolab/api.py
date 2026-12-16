@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .brains import HIDDEN, Kind
-from .world import HEIGHT, SIGHT, WIDTH, Point, Settings, World
+from .world import CAP, HEIGHT, SIGHT, WIDTH, Point, Settings, World
 
 
 class Command(BaseModel):
@@ -35,7 +35,7 @@ class Command(BaseModel):
     changes: dict = Field(default_factory=dict)
     point: Point = (WIDTH / 2, HEIGHT / 2)
     snapshot: dict = Field(default_factory=dict)
-    start: Literal["mixed", "solo", "empty"] = "mixed"
+    start: Literal["mixed", "solo", "empty"] | None = None
 
 
 class Lab:
@@ -72,15 +72,25 @@ class Lab:
                         mask[cmd.index] = not mask[cmd.index]
             case "reset" | "load":
                 if cmd.op == "reset":
-                    settings = Settings.model_validate(state.settings.model_dump() | cmd.changes)
-                    self.world = World(settings, 9 if cmd.start == "mixed" else 0, world.device)
-                    if cmd.start == "solo":
-                        self.world.add(cmd.kind)
+                    values = state.settings.model_dump() | cmd.changes
+                    # Retain support for the original preset commands.
+                    if cmd.start == "mixed":
+                        values.pop("initial_adaptive")
+                        values.pop("initial_instinct")
+                    elif cmd.start in ("solo", "empty"):
+                        values.update(initial_adaptive=0, initial_instinct=0)
+                        if cmd.start == "solo":
+                            values[f"initial_{cmd.kind}"] = 1
+                    self.world = World(Settings.model_validate(values), device=world.device)
                 else:
                     self.world = World.restore(cmd.snapshot, world.device)
                     self.paused = True
                 self.revision += 1
-                self.selected = 2 if cmd.op == "reset" and cmd.start == "mixed" else 1
+                self.selected = (
+                    next((s.id for s in self.world.state.swimmers if s.kind == "adaptive"), 1)
+                    if cmd.op == "reset"
+                    else 1
+                )
             case "save":
                 return {"snapshot": world.snapshot()}
 
@@ -99,6 +109,7 @@ class Lab:
             "width": WIDTH,
             "height": HEIGHT,
             "sight": SIGHT,
+            "capacity": CAP,
             "settings": state.settings.model_dump(),
             "metrics": self.world.metrics(),
             "food": state.food,

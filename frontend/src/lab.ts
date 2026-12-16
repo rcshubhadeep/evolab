@@ -43,6 +43,7 @@ export type Frame = {
   width: number;
   height: number;
   sight: number;
+  capacity: number;
   swimmers: Swimmer[];
   food: Point[];
   selected: number | null;

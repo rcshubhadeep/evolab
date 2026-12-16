@@ -28,6 +28,18 @@ def test_lab_controls():
         assert "error" in command("config", changes={"food": -1})
         assert "error" in command("load", snapshot={"version": 3})
         assert command("save")["snapshot"] == saved
+        counts = {"initial_adaptive": 3, "initial_instinct": 7}
+        mixed = command("reset", changes=counts)
+        assert mixed["tick"] == 0 and mixed["paused"]
+        assert mixed["metrics"]["adaptive"] == 3
+        assert mixed["metrics"]["instinct"] == 7
+        assert command("add")["metrics"]["adaptive"] == 4
+        assert "error" in command("config", changes={"initial_adaptive": 1})
+        assert "error" in command("reset", changes={"initial_instinct": 96})
+        assert command("save")["snapshot"]["settings"]["initial_adaptive"] == 3
+        assert command("reset")["metrics"] == mixed["metrics"]
+        empty = command("reset", changes={"initial_adaptive": 0, "initial_instinct": 0})
+        assert empty["selected"] is None and not empty["swimmers"]
 
 
 def test_accelerated_playback_can_pause():

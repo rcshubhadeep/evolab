@@ -88,7 +88,13 @@ function Slider({ name, frame }: { name: string; frame: Frame }) {
     </label>
   );
 }
-function Controls({ frame: f }: { frame: Frame }) {
+function Controls({
+  frame: f,
+  onSetup,
+}: {
+  frame: Frame;
+  onSetup: () => void;
+}) {
   return (
     <aside className="panel controls">
       <div className="sectionTitle">
@@ -111,7 +117,7 @@ function Controls({ frame: f }: { frame: Frame }) {
           <span className="capitalize">{kind}</span>
           <b>{f.metrics[kind]}</b>
           <button
-            disabled={f.swimmers.length >= 96}
+            disabled={f.swimmers.length >= f.capacity}
             title={"Add " + kind + " creature"}
             onClick={() => send("add", { kind })}
           >
@@ -119,6 +125,18 @@ function Controls({ frame: f }: { frame: Frame }) {
           </button>
         </div>
       ))}
+      <button
+        className="start-counts"
+        onClick={onSetup}
+        title="Set starting population and seed"
+      >
+        Starting population
+        <b>
+          <span className="adaptive">{f.settings.initial_adaptive}</span>
+          {" + "}
+          <span className="instinct">{f.settings.initial_instinct}</span>
+        </b>
+      </button>
       <div className="seed">
         Random seed <output>{f.settings.seed}</output>
       </div>
@@ -381,8 +399,125 @@ function Analytics({ frame: f }: { frame: Frame }) {
   );
 }
 
-function Header({ frame: f }: { frame: Frame }) {
-  const [modal, setModal] = useState<"reset" | "help" | null>(null);
+function ResetForm({ frame, close }: { frame: Frame; close: () => void }) {
+  const [adaptive, setAdaptive] = useState(
+    String(frame.settings.initial_adaptive),
+  );
+  const [instinct, setInstinct] = useState(
+    String(frame.settings.initial_instinct),
+  );
+  const total = Number(adaptive) + Number(instinct);
+  const overLimit = total > frame.capacity;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (overLimit) return;
+        const data = new FormData(event.currentTarget);
+        send("reset", {
+          changes: {
+            initial_adaptive: Number(adaptive),
+            initial_instinct: Number(instinct),
+            seed: Number(data.get("seed")),
+          },
+        });
+        close();
+      }}
+    >
+      <h2>Reset experiment</h2>
+      <p>
+        Replace the pond and its history. Keep the current environment, costs
+        and playback settings.
+      </p>
+      <div className="start-total">
+        Starting population
+        <output aria-live="polite" className={overLimit ? "over-limit" : ""}>
+          {total} / {frame.capacity}
+        </output>
+      </div>
+      <div className="start-fields">
+        <label className="adaptive">
+          Adaptive
+          <input
+            type="number"
+            min="0"
+            max={frame.capacity}
+            required
+            value={adaptive}
+            onChange={(e) => setAdaptive(e.target.value)}
+          />
+        </label>
+        <label className="instinct">
+          Instinct
+          <input
+            type="number"
+            min="0"
+            max={frame.capacity}
+            required
+            value={instinct}
+            onChange={(e) => setInstinct(e.target.value)}
+          />
+        </label>
+      </div>
+      {overLimit && (
+        <p role="alert" className="over-limit">
+          Reduce the total to {frame.capacity} or fewer swimmers.
+        </p>
+      )}
+      <div className="presets">
+        {(
+          [
+            ["9 + 9", 9, 9],
+            ["One adaptive", 1, 0],
+            ["One instinct", 0, 1],
+            ["Empty", 0, 0],
+          ] as const
+        ).map(([label, a, i]) => (
+          <button
+            type="button"
+            key={label}
+            onClick={() => {
+              setAdaptive(String(a));
+              setInstinct(String(i));
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <label>
+        Random seed
+        <input
+          name="seed"
+          type="number"
+          min="0"
+          max="4294967295"
+          required
+          defaultValue={frame.settings.seed}
+        />
+      </label>
+      <div className="form-actions">
+        <button type="button" onClick={close}>
+          Cancel
+        </button>
+        <button className="primary" disabled={overLimit}>
+          Reset pond
+        </button>
+      </div>
+    </form>
+  );
+}
+
+type Modal = "reset" | "help" | null;
+function Header({
+  frame: f,
+  modal,
+  setModal,
+}: {
+  frame: Frame;
+  modal: Modal;
+  setModal: (m: Modal) => void;
+}) {
   const file = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -469,47 +604,7 @@ function Header({ frame: f }: { frame: Frame }) {
           <X />
         </button>
         {modal === "reset" ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const data = new FormData(e.currentTarget);
-              const mode = data.get("mode");
-              send("reset", {
-                start:
-                  mode === "adaptive" || mode === "instinct" ? "solo" : mode,
-                kind: mode === "instinct" ? "instinct" : "adaptive",
-                changes: { seed: Number(data.get("seed")) },
-              });
-              dialog.current?.close();
-            }}
-          >
-            <h2>Reset experiment</h2>
-            <p>
-              Replace this pond and its history. Your current parameters and
-              playback settings stay in place.
-            </p>
-            <label>
-              Starting population
-              <select name="mode">
-                <option value="mixed">9 adaptive + 9 instinct</option>
-                <option value="adaptive">One adaptive swimmer</option>
-                <option value="instinct">One instinct swimmer</option>
-                <option value="empty">Empty pond</option>
-              </select>
-            </label>
-            <label>
-              Random seed
-              <input
-                name="seed"
-                type="number"
-                min="0"
-                max="4294967295"
-                required
-                defaultValue={f.settings.seed}
-              />
-            </label>
-            <button className="primary">Reset pond</button>
-          </form>
+          <ResetForm frame={f} close={() => dialog.current?.close()} />
         ) : (
           <>
             <h2>Open Pond</h2>
@@ -530,11 +625,13 @@ function Header({ frame: f }: { frame: Frame }) {
               and die at zero energy or age 3,600.
             </p>
             <p>
-              Use reset to start with one swimmer. Save a snapshot to replay a
-              moment with different costs. Each tab has its own pond, and
-              refreshing starts over.
+              Use Starting population to set each group's size. Save a snapshot
+              to replay a moment with different costs. Each tab has its own
+              pond, and refreshing starts over.
             </p>
-            <p>Seed {f.settings.seed} · Limit of 96 swimmers</p>
+            <p>
+              Seed {f.settings.seed} · Limit of {f.capacity} swimmers
+            </p>
           </>
         )}
       </dialog>
@@ -543,6 +640,7 @@ function Header({ frame: f }: { frame: Frame }) {
 }
 
 function App() {
+  const [modal, setModal] = useState<Modal>(null);
   const { frame, offline, error } = useLab();
   if (offline)
     return (
@@ -556,9 +654,9 @@ function App() {
   if (!frame) return <div className="message">Connecting to EvoLab…</div>;
   return (
     <>
-      <Header frame={frame} />
+      <Header frame={frame} modal={modal} setModal={setModal} />
       <div className="workspace">
-        <Controls frame={frame} />
+        <Controls frame={frame} onSetup={() => setModal("reset")} />
         <Pond frame={frame} />
         <Inspector frame={frame} />
         <Analytics frame={frame} />

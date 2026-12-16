@@ -24,6 +24,18 @@ The server runs locally, and the web UI is served from `frontend/dist`.
 For frontend development, run `npm run dev --prefix frontend` in another
 terminal alongside the server on port 8000. Vite proxies the WebSocket.
 
+## Choose the starting population
+
+Click **Starting population** under the live counts or open **Reset experiment**.
+Enter the adaptive and instinct counts separately, then click **Reset pond**.
+The combined limit is 96. Either count can be zero. Pause before resetting to
+inspect the new population at step zero. The **+** buttons add swimmers to
+the running experiment without changing its starting counts.
+
+Resets and new snapshots remember the chosen counts. Each fresh browser tab
+starts with nine of each. Older snapshots retain their living swimmers and
+use nine of each for future resets.
+
 ## Three experiments
 
 1. **Follow a single swimmer.** Pause, open Reset experiment and choose one
@@ -46,7 +58,12 @@ The same engine runs without Node or a browser.
 ```sh
 uv run evolab run --config configs/pond.json --steps 500 --save pond.json
 uv run evolab run --load pond.json --steps 1000
+uv run evolab run --adaptive 12 --instinct 3 --steps 1000
 ```
+
+Set `initial_adaptive` and `initial_instinct` in the JSON configuration or
+in Python's `Settings`. The command-line counts override the corresponding
+settings. Use `--pairs 5` as shorthand for five of each.
 
 ```python
 from evolab.world import Settings, World
@@ -68,8 +85,9 @@ floating-point results.
 
 ## Model
 
-- The default population starts with nine pairs of identical initial networks
-  at independently sampled locations. The pond has reflecting edges, a capacity
+- Adaptive and instinct swimmers start in pairs with identical initial networks
+  at independently sampled locations. Extra swimmers get independent networks.
+  The pond has reflecting edges, a capacity
   of 96 swimmers and one kind of food. Background features are decorative.
 - Each swimmer's six inputs are left, forward and right food signals, nearest
   neighbor proximity, energy and speed. An eight-unit tanh hidden layer feeds
