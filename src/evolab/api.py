@@ -31,6 +31,7 @@ class Command(BaseModel):
         "reset",
         "save",
         "load",
+        "report",
     ]
     speed: Literal[1, 2, 5, 10] = 1
     kind: str = "predictive"
@@ -105,6 +106,9 @@ class Lab:
                 )
             case "save":
                 return {"snapshot": world.snapshot()}
+            case "report":
+                requested = cmd.id if "id" in cmd.model_fields_set else self.selected
+                return {"report": world.report(requested)}
 
     def frame(self):
         state = self.world.state
@@ -133,7 +137,7 @@ class Lab:
             "rocks": self.world.rocks,
             "season": state.season,
             "remaining": state.settings.season_steps - state.season_age,
-            "swimmers": [s.model_dump(exclude={"brain"}) for s in swimmers],
+            "swimmers": [s.model_dump(exclude={"brain", "parent", "samples"}) for s in swimmers],
             "selected": self.selected,
             "brain": self.world.inspect(chosen) if chosen else None,
             "equations": self.world.equations(chosen) if chosen else None,

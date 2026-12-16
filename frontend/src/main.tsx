@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Leaf,
+  ChartLine,
   Maximize2,
   Minimize2,
   Minus,
@@ -39,6 +40,7 @@ import {
   type Metric,
 } from "./lab";
 import { Inspector, Cell } from "./Inspector";
+import { Learning } from "./Learning";
 import {
   HabitatPicker,
   habitats,
@@ -635,7 +637,7 @@ function HabitatSetupForm({
   );
 }
 
-type Modal = "habitat" | "brains" | "conditions" | "help" | null;
+type Modal = "habitat" | "brains" | "conditions" | "help" | "learning" | null;
 function Header({
   frame: f,
   modal,
@@ -699,6 +701,20 @@ function Header({
       </div>
       <div className="files">
         <button
+          className="save"
+          aria-label="Learning and inheritance"
+          title="Pause and compare learning and inheritance"
+          onClick={() => {
+            update({ report: undefined, error: "" });
+            if (!f.paused) send("pause");
+            send("report", f.selected ? { id: f.selected } : {});
+            setModal("learning");
+          }}
+        >
+          <ChartLine />
+          <span>Learning</span>
+        </button>
+        <button
           title="Download snapshot"
           className="save"
           onClick={() => send("save")}
@@ -732,11 +748,13 @@ function Header({
       </div>
       <dialog
         className={
-          modal === "brains"
-            ? "brain-studio"
-            : modal === "habitat" || modal === "conditions"
-              ? "setup"
-              : ""
+          modal === "learning"
+            ? "learning-report"
+            : modal === "brains"
+              ? "brain-studio"
+              : modal === "habitat" || modal === "conditions"
+                ? "setup"
+                : ""
         }
         ref={dialog}
         onClose={() => setModal(null)}
@@ -748,7 +766,9 @@ function Header({
         >
           <X />
         </button>
-        {modal === "brains" ? (
+        {modal === "learning" ? (
+          <Learning />
+        ) : modal === "brains" ? (
           <BrainStudio frame={f} close={() => dialog.current?.close()} />
         ) : modal === "habitat" || modal === "conditions" ? (
           <HabitatSetupForm
@@ -781,6 +801,11 @@ function Header({
               Each step costs living + movement × speed² + thinking × enabled
               neurons + plasticity upkeep (learning × plastic weights / 1000).
               Swimmers split at 180 energy and die at 0 energy or age 3,600.
+            </p>
+            <p>
+              Learning pauses the pond. Compare a swimmer's decisions at birth
+              and now, review its energy history, or follow its offspring.
+              Close the report and press Play to continue.
             </p>
             <p>
               Seed {f.settings.seed} · Limit of {f.capacity} swimmers

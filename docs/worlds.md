@@ -99,6 +99,7 @@ onto the current settings.
 | Place food | `{"op":"place","point":[50,50],"food_kind":"spores"}` |
 | Advance one step | `{"op":"step"}` |
 | Stream live | `{"op":"play"}` |
+| Compare decisions and inheritance | `{"op":"report","id":2}` |
 | Export snapshot | `{"op":"save"}` |
 | Load snapshot | `{"op":"load","snapshot":{...}}` |
 
@@ -131,6 +132,67 @@ swimmer = world.state.swimmers[0]
 world.mute(swimmer, layer=1, index=0)
 print(world.describe(swimmer))
 ```
+
+## Learning and inheritance
+
+Click **Learning** in the browser to pause the pond. Choose a swimmer from
+the menu, including one that has died. Close the report and press **Play**
+to resume. To inspect the same data from a saved run, use its swimmer ID.
+
+```sh
+uv run evolab run --config configs/conditions.json --steps 300 --save trial.json
+uv run evolab inspect --load trial.json --id 2 --report
+```
+
+The CLI prints JSON. Over WebSocket, send `{"op":"report","id":2}` and read
+the `report` field in the reply. The request leaves playback alone. Send
+`{"op":"pause"}` first to compare several swimmers at the same step.
+
+```python
+import json
+from pathlib import Path
+from evolab import World
+
+world = World.restore(json.loads(Path("trial.json").read_bytes()))
+report = world.report(2)
+swimmer = report["creature"]
+for row in swimmer["responses"]:
+    print(row["cue"], round(row["birth"][2], 3), round(row["current"][2], 3))
+print(swimmer["samples"][-1])
+print(report["population"])
+```
+
+**Decisions** tests the birth and current networks on the same inputs.
+Each response lists turn, thrust and eat, in that order. The example prints
+the eat output. Positive values mean an attempt to eat before exploration
+noise. The tests fix energy at 110 and speed at 1.5, clear memory, rivals
+and rock signals, and enable all neurons. A change in output tells you
+how the policy changed. To check whether it helped, compare meals, poison
+intake and offspring across runs with different seeds.
+
+**Lifetime** plots energy and `drift` against age. Drift is the root mean
+square change in policy weights and biases since birth. It includes frozen
+layers and excludes the separate value head. The engine records a sample at
+birth and every 50 steps. The report adds the latest reading or the final
+one at death. A sudden energy drop can mean the swimmer divided its energy
+with a child. Hover over either plot to read both values and the meal count.
+
+**Inheritance** uses `parent.responses` to show the parent's policy at birth
+and when the child was born. Compare those with the child's birth response.
+`parent.mutation_rms` compares the two birth networks. Set `mutation` to zero
+and the birth weights match even if the parent learned before reproducing.
+Sight, sensor angle and the Hybrid blend appear under `traits`.
+
+**Population** compares the current cost per step with the expected energy
+from regrowth. That estimate assumes room for new food and counts every new
+item as eaten, including poison. Actual intake depends on what swimmers reach
+and choose to eat. Death totals distinguish energy depletion and old age.
+
+Snapshots retain all living swimmers and the last 96 deaths. Their IDs appear
+in `roster`. Older saves still support birth comparisons for built-in brains.
+Their histories start when loaded, earlier deaths have unknown causes, and
+parent links appear only for new births. Custom brains have energy and family
+records but return empty `responses` and `null` drift.
 
 ## Experimental conditions
 

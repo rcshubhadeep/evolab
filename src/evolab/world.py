@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_serializer, model_validator
 
+from . import evidence
 from .brains import (
     BRAIN_REGISTRY,
     BUILTIN_KINDS,
@@ -276,6 +277,8 @@ class Swimmer(BaseModel):
     sight: float = Field(default=SIGHT, ge=60, le=210)
     spread: float = Field(default=60, ge=20, le=110)
     memory: tuple[float, float, float] = (0, 0, 0)
+    parent: evidence.Origin | None = None
+    samples: list[evidence.Sample] = Field(default_factory=list, max_length=74)
 
     @field_serializer("brain")
     def serialize_brain(self, brain: Brain) -> dict[str, Any]:
@@ -292,6 +295,9 @@ class State(Model):
     tick: int = Field(default=0, ge=0)
     births: int = Field(default=0, ge=0)
     deaths: int = Field(default=0, ge=0)
+    energy_deaths: int = Field(default=0, ge=0)
+    age_deaths: int = Field(default=0, ge=0)
+    archive: list[evidence.Record] = Field(default_factory=list, max_length=CAP)
     meals: int = Field(default=0, ge=0)
     next_id: int = Field(default=1, ge=1)
     swimmers: list[Swimmer] = Field(default_factory=list, max_length=CAP)
@@ -305,7 +311,13 @@ class State(Model):
     @model_validator(mode="after")
     def check_world(self, info: ValidationInfo):
         ids = {s.id for s in self.swimmers}
-        if len(ids) != len(self.swimmers) or max(ids, default=0) >= self.next_id:
+        if self.energy_deaths + self.age_deaths > self.deaths:
+            raise ValueError("Death counts exceed total")
+        for entry in self.archive:
+            if entry.id in ids or entry.end == "alive" or not entry.samples:
+                raise ValueError("Invalid archived swimmer")
+            ids.add(entry.id)
+        if len(ids) != len(self.swimmers) + len(self.archive) or max(ids, default=0) >= self.next_id:
             raise ValueError("Invalid swimmer IDs")
         if len(self.food) > self.settings.food:
             raise ValueError("Food exceeds capacity")
@@ -456,6 +468,10 @@ class World:
         self.state.random_state = self.rng.bit_generator.state
         return self.state.model_dump(mode="json")
 
+    def report(self, swimmer_id: int | None = None) -> dict:
+        """Compare a living or recently deceased swimmer with its birth policy."""
+        return evidence.report(self, swimmer_id)
+
     @classmethod
     def restore(
         cls,
@@ -565,7 +581,9 @@ class World:
             parent.offspring += 1
             parent.energy /= 2
             swimmer.energy = parent.energy
+            swimmer.parent = evidence.origin(parent, swimmer, state.settings)
             state.births += 1
+        swimmer.samples.append(evidence.sample(swimmer))
         state.swimmers.append(swimmer)
         state.next_id += 1
         return swimmer
@@ -1291,6 +1309,8 @@ class World:
 
         groups: dict[str, list[int]] = {}
         for i, s in enumerate(swimmers):
+            if not s.samples:  # Record old saves before the first predictive update.
+                s.samples.append(evidence.sample(s))
             groups.setdefault(s.kind, []).append(i)
 
         for kind, indices in groups.items():
@@ -1386,13 +1406,28 @@ class World:
                     device=self.device,
                 )
 
-        state.swimmers = [s for s in swimmers if s.energy > 0 and s.age < 3600]
-        state.deaths += len(swimmers) - len(state.swimmers)
+        state.swimmers = []
+        for s in swimmers:
+            if s.energy > 0 and s.age < 3600:
+                state.swimmers.append(s)
+                continue
+            state.deaths += 1
+            if s.energy <= 0:
+                state.energy_deaths += 1
+                reason = "energy"
+            else:
+                state.age_deaths += 1
+                reason = "age"
+            state.archive.append(evidence.record(s, self, reason))
+        del state.archive[:-CAP]
         for s in state.swimmers.copy():
             if len(state.swimmers) >= CAP:
                 break
             if s.energy >= 180:
                 self.add(s.kind, s.brain.spawn(self.rng, cfg.mutation), parent=s)
+        for s in state.swimmers:
+            if s.age and s.age % 50 == 0:
+                s.samples.append(evidence.sample(s))
 
     def run(self, steps: int):
         for _ in range(steps):

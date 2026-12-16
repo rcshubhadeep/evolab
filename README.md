@@ -76,6 +76,16 @@ uv run evolab explain hybrid.beta
 All four types pass on a mutated copy of their starting weights.
 Learned changes and neuron mutes stay with the parent.
 
+To see what changed, select a swimmer and click **Learning**. The pond
+pauses. In **Decisions**, compare its **Eat** output at birth and now.
+If the output rose for both algae and poison, the swimmer may simply try
+to eat more often. Check the **No food** row, too.
+
+Open **Lifetime** to see when its weights changed and how much energy it
+had. Pick a second-generation swimmer under **Inheritance** to compare its
+first decisions with its parent's responses at birth and at reproduction.
+The [same measurements are available from the CLI, WebSocket and Python](docs/worlds.md#learning-and-inheritance).
+
 ## Energy and reproduction
 
 Founders start with 110 energy and can store up to 200. At 180 or more,

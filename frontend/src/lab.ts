@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Report } from "./Learning";
 
 export type Point = [number, number];
 export type BuiltinKind = "hybrid" | "predictive" | "adaptive" | "instinct";
@@ -220,6 +221,7 @@ export type Frame = {
 
 type Store = {
   frame?: Frame;
+  report?: Report;
   comparison?: { outputs: number[]; label: string };
   history: Metric[];
   error: string;
@@ -270,6 +272,7 @@ export function connect() {
   socket.onmessage = (event) => {
     const data = JSON.parse(event.data);
     if (data.error) return update({ error: data.error });
+    if (data.report) return update({ report: data.report });
     if (data.snapshot) {
       const link = document.createElement("a");
       link.download =
@@ -298,7 +301,7 @@ export function connect() {
     let history = prev.history;
     if (prev.frame?.revision !== frame.revision) {
       history = [];
-      update({ zoom: 1, follow: false, placing: false });
+      update({ zoom: 1, follow: false, placing: false, report: undefined });
     }
     if (!history.length || frame.tick - history.at(-1)!.tick >= 5) {
       history = history.slice(-239).concat(frame.metrics);

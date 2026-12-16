@@ -774,6 +774,20 @@ def _stack_group(
 
 
 @torch.inference_mode()
+def policy_logits(brain: MLPBrain | HybridBrain, x: np.ndarray, *, birth: bool) -> np.ndarray:
+    """Run standardized observations with no exploration, mutes or learning updates."""
+    if isinstance(brain, HybridBrain):
+        return policy_logits(brain.instinct, x, birth=birth) + brain.beta * policy_logits(
+            brain.learner, x, birth=birth
+        )
+    layers = brain.born if birth else brain.layers
+    weights = [torch.from_numpy(w).expand(len(x), -1, -1) for w in layers]
+    masks = [torch.ones((len(x), width), dtype=torch.float32) for width in brain.hidden]
+    _, logits, _ = _run_net(torch.from_numpy(x), weights, masks, None, brain.activation)
+    return logits.numpy()
+
+
+@torch.inference_mode()
 def _infer_single(
     brain: MLPBrain, x_np: np.ndarray, device: str
 ) -> tuple[list[np.ndarray], np.ndarray, np.ndarray | None]:

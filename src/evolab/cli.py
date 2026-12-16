@@ -60,9 +60,18 @@ def main():
     inspect_src = inspect_cmd.add_mutually_exclusive_group()
     inspect_src.add_argument("--config", type=Path)
     inspect_src.add_argument("--load", type=Path)
-    inspect_cmd.add_argument("--id", type=int, help="Creature ID (defaults to first living swimmer)")
-    inspect_cmd.add_argument("--steps", type=int, default=0, help="Advance N steps before inspecting")
+    inspect_cmd.add_argument(
+        "--id", type=int, help="Creature ID (defaults to first living swimmer)"
+    )
+    inspect_cmd.add_argument(
+        "--steps", type=int, default=0, help="Advance N steps before inspecting"
+    )
     inspect_cmd.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    inspect_cmd.add_argument(
+        "--report",
+        action="store_true",
+        help="Print learning and inheritance data as JSON, including archived swimmers",
+    )
 
     for cmd in (serve, run, inspect_cmd):
         cmd.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
@@ -114,6 +123,12 @@ def main():
                 parser.error(str(exc))
         if args.steps:
             world.run(args.steps)
+        if args.report:
+            try:
+                print(json.dumps(world.report(args.id)))
+            except ValueError as exc:
+                parser.error(str(exc))
+            return
         swimmers = world.state.swimmers
         if not swimmers:
             parser.error("No living swimmers to inspect.")
@@ -127,7 +142,7 @@ def main():
             print(
                 json.dumps(
                     {
-                        "swimmer": chosen.model_dump(exclude={"brain"}),
+                        "swimmer": chosen.model_dump(exclude={"brain", "parent", "samples"}),
                         "brain": world.inspect(chosen),
                         "equations": world.equations(chosen),
                     }
