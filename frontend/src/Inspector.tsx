@@ -26,30 +26,55 @@ export function Cell({ kind }: { kind: Kind }) {
     <svg
       width="43"
       height="37"
-      viewBox="0 0 46 38"
+      viewBox="-18 -15 34 30"
       className={cls}
       style={style}
       aria-hidden="true"
     >
-      <g transform="rotate(-20 23 19)" stroke="currentColor" fill="none">
+      <g transform="rotate(-16 -1 0)" stroke="currentColor" fill="none">
+        {/* Short forked tail fin */}
         <path
-          strokeWidth="1.2"
-          d="M2 23C9 12 11 24 18 18M3 25Q7 20 11 21T19 19"
-        />
-        <path
-          d="M13 19C23 12 34 5 43 19C34 33 23 26 13 19Z"
+          d="M-8.2 -1.7 Q-11.5 -3.4 -15 -4.9 Q-12.4 0 -11.4 0 Q-12.4 0 -15 4.9 Q-11.5 3.4 -8.2 1.7 Z"
           fill="currentColor"
-          fillOpacity=".18"
-          strokeWidth="1.7"
+          fillOpacity=".35"
+          strokeWidth="1.2"
         />
-        {[0, 1, 2, 3, 4].map((i) => (
-          <path
-            key={i}
-            d={`M${17 + i * 2} ${17 - 0.55 * i}q3 ${2 + 0.55 * i} 0 ${4 + 1.1 * i}`}
-          />
-        ))}
-        <circle cx="32" cy="19" r="4.6" strokeWidth="2.3" />
-        <circle cx="32" cy="19" r="1.6" fill="currentColor" />
+        {/* Sculpted manta wings */}
+        <path
+          d="M11.2 0 C8.5 -4.4 3.5 -10.8 -1.4 -10.4 C-4.6 -9.8 -5.4 -3.8 -8.6 -1.7 L-8.6 1.7 C-5.4 3.8 -4.6 9.8 -1.4 10.4 C3.5 10.8 8.5 4.4 11.2 0 Z"
+          fill="currentColor"
+          fillOpacity=".24"
+          strokeWidth="1.5"
+        />
+        {/* Central dorsal ridge */}
+        <path
+          d="M8.4 0 Q2 -3.3 -6 0 Q2 3.3 8.4 0 Z"
+          fill="currentColor"
+          fillOpacity=".15"
+          strokeWidth="1"
+        />
+        {/* Type-specific dorsal core */}
+        {kind === "hybrid" ? (
+          <>
+            <circle cx="0.6" cy="-1.7" r="1.4" fill="currentColor" stroke="none" />
+            <circle cx="0.6" cy="1.7" r="1.4" fill="currentColor" fillOpacity=".55" strokeWidth="1" />
+          </>
+        ) : kind === "predictive" ? (
+          <>
+            <circle cx="0.8" cy="0" r="2.5" strokeWidth="1.1" />
+            <circle cx="0.8" cy="0" r="1.05" fill="currentColor" stroke="none" />
+          </>
+        ) : kind === "adaptive" ? (
+          <>
+            <circle cx="2.4" cy="0" r="1.25" fill="currentColor" stroke="none" />
+            <circle cx="-1.4" cy="0" r="1.05" fill="currentColor" stroke="none" />
+          </>
+        ) : (
+          <circle cx="1" cy="0" r="1.5" fill="currentColor" stroke="none" />
+        )}
+        {/* Twin eyespots */}
+        <circle cx="6.4" cy="-2.3" r="1.15" fill="currentColor" stroke="none" />
+        <circle cx="6.4" cy="2.3" r="1.15" fill="currentColor" stroke="none" />
       </g>
     </svg>
   );

@@ -51,38 +51,99 @@ function drawSwimmer(
     x + a * dx - b * dy,
     y + a * dy + b * dx,
   ];
-  // A translucent membrane encloses the nucleus and a ribbed motor organ.
-  // Bend only the trailing filaments. The heading comes from the simulation.
-  const phase = time * 0.013 + s.id;
+  // Sculpted bioluminescent manta-ray silhouette: broad undulating pectoral wings,
+  // short forked caudal fin, twin front eyespots, and a kind-specific dorsal core.
+  const phase = time * 0.011 + s.id * 1.7;
+  const flap = Math.sin(phase) * 1.15;
+  const sway = Math.cos(phase) * 1.0;
+
+  // Short forked tail fin
+  g.moveTo(...p(-8.2, -1.7))
+    .quadraticCurveTo(...p(-11.5, -3.4 + sway * 0.5), ...p(-15.2, -5.0 + sway))
+    .quadraticCurveTo(...p(-12.6, sway * 0.4), ...p(-11.4, sway * 0.3))
+    .quadraticCurveTo(...p(-12.6, sway * 0.4), ...p(-15.2, 5.0 + sway))
+    .quadraticCurveTo(...p(-11.5, 3.4 + sway * 0.5), ...p(-8.2, 1.7))
+    .closePath()
+    .fill({ color, alpha: 0.42 })
+    .stroke({ color, width: 1.0 * scale, alpha: 0.9 });
+
+  // Broad winged manta body
+  g.moveTo(...p(11.2, 0))
+    .bezierCurveTo(
+      ...p(8.5, -4.4),
+      ...p(3.5, -10.8 - flap),
+      ...p(-1.4, -10.4 - flap),
+    )
+    .bezierCurveTo(
+      ...p(-4.6, -9.8 - flap * 0.6),
+      ...p(-5.4, -3.8),
+      ...p(-8.6, -1.7),
+    )
+    .lineTo(...p(-8.6, 1.7))
+    .bezierCurveTo(
+      ...p(-5.4, 3.8),
+      ...p(-4.6, 9.8 + flap * 0.6),
+      ...p(-1.4, 10.4 + flap),
+    )
+    .bezierCurveTo(
+      ...p(3.5, 10.8 + flap),
+      ...p(8.5, 4.4),
+      ...p(11.2, 0),
+    )
+    .closePath()
+    .fill({ color, alpha: 0.32 })
+    .stroke({ color, width: 1.3 * scale, alpha: 0.95 });
+
+  // Wing vein highlights
   for (const sign of [-1, 1]) {
-    const wave = Math.sin(phase + sign * 0.7) * 3;
-    g.moveTo(...p(-6, sign * 1.8))
-      .bezierCurveTo(
-        ...p(-15, wave + sign * 2),
-        ...p(-17, -wave * 1.7),
-        ...p(-27 + sign * 2, wave + 0.6 * sign),
+    g.moveTo(...p(4.2, sign * 2.2))
+      .quadraticCurveTo(
+        ...p(1.5, sign * (6.2 + flap * 0.6)),
+        ...p(-1.6, sign * (8.4 + flap * 0.85)),
       )
-      .stroke({ color, width: scale * 0.85, alpha: 0.78 });
+      .stroke({ color: 0xffffff, alpha: 0.42, width: 0.85 * scale });
   }
-  g.moveTo(...p(-12, 0))
-    .bezierCurveTo(...p(-5, -4), ...p(6, -12), ...p(12, 0))
-    .bezierCurveTo(...p(6, 12), ...p(-5, 4), ...p(-12, 0))
-    .fill({ color, alpha: 0.35 })
-    .stroke({ color, width: 1.25 * scale });
-  for (let i = 0; i < 5; i++) {
-    const a = -9 + 2 * i,
-      b = 1.2 + i * 0.54;
-    g.moveTo(...p(a, -b))
-      .quadraticCurveTo(...p(a + 2, 0), ...p(a, b))
-      .stroke({ color, width: 0.85 * scale, alpha: 0.88 });
+
+  // Central translucent carapace ridge
+  g.moveTo(...p(8.6, 0))
+    .quadraticCurveTo(...p(2.0, -3.4), ...p(-6.2, 0))
+    .quadraticCurveTo(...p(2.0, 3.4), ...p(8.6, 0))
+    .closePath()
+    .fill({ color: 0x102537, alpha: 0.72 })
+    .stroke({ color, width: 0.9 * scale, alpha: 0.75 });
+
+  // Subtle dorsal neural motif by type
+  if (s.kind === "hybrid") {
+    for (const sign of [-1, 1]) {
+      g.circle(...p(0.6, sign * 1.65), 1.45 * scale).fill({
+        color: sign < 0 ? 0xffb47c : color,
+        alpha: 0.95,
+      });
+    }
+  } else if (s.kind === "predictive") {
+    g.circle(...p(0.8, 0), 2.5 * scale).stroke({
+      color: 0xffffff,
+      width: 0.9 * scale,
+      alpha: 0.85,
+    });
+    g.circle(...p(0.8, 0), 1.15 * scale).fill({ color: 0xf4f0ff, alpha: 0.95 });
+  } else if (s.kind === "adaptive") {
+    g.circle(...p(2.4, 0), 1.2 * scale).fill({ color: 0xe6ffff, alpha: 0.92 });
+    g.circle(...p(-1.4, 0), 1.0 * scale).fill({ color, alpha: 0.9 });
+  } else {
+    g.circle(...p(1.0, 0), 1.45 * scale).fill({ color: 0xfff0dc, alpha: 0.92 });
   }
-  g.circle(...p(4, 0), 4.8 * scale).fill({ color, alpha: 0.65 });
-  g.circle(...p(4, 0), 2.9 * scale).fill({ color: 0x152a3e, alpha: 0.85 });
-  g.circle(...p(4.5, -0.4), 1.65 * scale).fill(0xe4f9fa);
+
+  // Twin forward eyespots
   for (const sign of [-1, 1]) {
-    g.moveTo(...p(-1, 4 * sign))
-      .quadraticCurveTo(...p(6, 8 * sign), ...p(11, 0.3 * sign))
-      .stroke({ color: 0xffffff, alpha: 0.72, width: 0.8 * scale });
+    g.circle(...p(6.4, sign * 2.35), 1.45 * scale).fill({
+      color: 0x0d1f30,
+      alpha: 0.95,
+    });
+    g.circle(...p(6.8, sign * 2.2), 0.72 * scale).fill({
+      color: 0xf4feff,
+      alpha: 0.95,
+    });
   }
 }
 
@@ -349,7 +410,7 @@ export async function mountPond(host: HTMLDivElement) {
         y = t.pos[1] * sy - offsetY;
       const color = kindColor(s.kind).pond;
       const angle = Math.atan2(Math.sin(t.angle) * sy, Math.cos(t.angle) * sx);
-      light(x, y, 50 * scale, color, 0.26);
+      light(x, y, 42 * scale, color, 0.17);
       if (trails) {
         for (let i = 1; i < t.points.length; i++) {
           const prev = t.points[i - 1],
