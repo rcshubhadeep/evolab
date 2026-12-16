@@ -17,6 +17,7 @@ def make_world(env, **changes):
         instinct={"count": 1},
         adaptive={"count": 0},
         predictive={"count": 0},
+        hybrid={"count": 0},
         **changes,
     )
     return World(settings)

@@ -40,9 +40,9 @@ npm run dev --prefix frontend
 
 Vite proxies `/ws` to port 8000.
 
-## The three swimmer types
+## The four swimmer types
 
-All three built-in types share the same body, sensors and action outputs (turn,
+All four built-in types share the same body, sensors and action outputs (turn,
 thrust and eat). They differ in whether and how their brain weights change during
 a single lifetime:
 
@@ -51,31 +51,31 @@ a single lifetime:
 | **Instinct** | Amber | **No lifetime learning.** Weights stay fixed from birth to death. Behavior only improves across generations via random mutation and selection. | None (0 plastic weights) |
 | **Adaptive** | Teal | **Meal-triggered REINFORCE.** Keeps a fading eligibility trace of recent policy gradients and updates plastic weights only when it eats (positively for food, negatively for poison), then resets the trace. | `learning × plastic_weights / 1000` per step |
 | **Predictive** | Violet | **Online TD($\lambda$) actor-critic.** Adds a value head $V(s)$ that predicts future discounted energy. On every step it computes the net energy change $r$ and temporal-difference surprise $\delta = r + \gamma V(s') - V(s)$, updating both policy and value weights via eligibility traces. | `learning × plastic_weights / 1000` per step |
+| **Hybrid** | Emerald | **Dual-pathway residual ($\mu = \mu_{\text{inst}} + \beta\,\mu_{\text{learn}}$).** Runs a fixed Instinct network in parallel with a plastic Adaptive or Predictive network. Both pathways are inherited separately with mutation, and the mixing weight $\beta \in [0, 1]$ mutates at birth so evolution tunes the balance between Instinct and Learning. | `learning × learner_plastic_weights / 1000` per step (Instinct pathway pays 0 upkeep) |
 
-All three types pass **mutated birth weights** (not learned lifetime changes or
-neuron mutes) to their offspring. When two or more types share the same hidden
-layer shape and activation, their founders start as matched sets with identical
-initial policy weights for fair comparison.
+All types pass **mutated birth weights** (not learned lifetime changes or neuron
+mutes) to their offspring. When single-pathway types share the same hidden layer
+shape and activation, their founders start as matched sets with identical initial
+policy weights for fair comparison.
 
-## Customize brains and starting counts
+## Brain Designer studio
 
-Click **Brains & starting counts** in the left panel (or the reset icon in the
-header) to configure each type before resetting:
+Click **Brain Designer** in the top bar (or in the left panel) to design each
+type's network and starting population:
 
-- **Starting counts:** set `predictive`, `adaptive`, and `instinct` counts
-  independently (up to 96 swimmers total). Either count can be zero.
-- **Hidden layers:** 0 to 3 hidden layers, each with 1 to 64 units. Removing all
-  hidden layers gives a linear policy straight from sensors to outputs.
-- **Activation:** `tanh` or `ReLU`.
-- **Plastic layers** (`adaptive` and `predictive`): update only the `output`
-  head(s), or `all` layers in the network via batched PyTorch autograd.
-- **Learning hyperparameters:** `rate` and `trace_decay` for Adaptive;
-  `actor_rate`, `critic_rate`, `discount` ($\gamma$), and `trace_decay` ($\lambda$)
-  for Predictive.
-
-Every design option works identically from JSON configs, the WebSocket API, and
-Python (`Settings`). Partial updates are deep-merged, so changing
-`{"predictive": {"count": 12}}` keeps the rest of Predictive's architecture.
+- **Starting counts:** set `hybrid`, `predictive`, `adaptive`, and `instinct`
+  counts independently (up to 96 swimmers total), or use quick comparison
+  presets.
+- **Hidden layers:** **0 to 4 hidden layers**, each with **1 to 128 units** (plus
+  one-click templates from `Linear []` up to `Max [128, 128, 64, 32]`).
+- **Live architecture diagram:** previews every layer, matrix dimensions, fixed
+  vs. plastic pathways, and dual-pathway Hybrid blending before you reset.
+- **Activation & plasticity:** `tanh` or `ReLU`; `output`-only or `all`-layer
+  plasticity via batched PyTorch autograd (all inference and backprop run in
+  Python — the browser UI is strictly a viewer/controller).
+- **Design JSON export/import:** export just your brain designs as a JSON file
+  for `evolab run --config`, or import an existing config straight into the
+  studio.
 
 ## Inspect brains and governing equations
 
@@ -237,11 +237,12 @@ angles with sight upkeep `0.01 × (sight / 125)²`).
 ```sh
 uv run evolab run --config configs/pond.json --steps 500 --save pond.json
 uv run evolab run --load pond.json --steps 1000
-uv run evolab run --predictive 8 --adaptive 4 --instinct 4 --steps 1000
+uv run evolab run --hybrid 8 --predictive 4 --adaptive 4 --instinct 4 --steps 1000
 uv run evolab run --each 6 --steps 1000
+uv run evolab run --config configs/hybrid.json --steps 2000
 uv run evolab run --config configs/predictive.json --steps 2000
 uv run evolab inspect --load pond.json --id 1
-uv run evolab explain predictive.discount
+uv run evolab explain hybrid.beta
 ```
 
 ```python

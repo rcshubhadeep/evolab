@@ -10,7 +10,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .brains import CustomBrain
+from .brains import MAX_LAYERS, MAX_UNITS, CustomBrain
 from .habitats import CAP, HEIGHT, SIGHT, WIDTH, FoodKind, clear
 from .world import Point, World
 
@@ -35,8 +35,8 @@ class Command(BaseModel):
     speed: Literal[1, 2, 5, 10] = 1
     kind: str = "predictive"
     id: int = 1
-    layer: int = Field(default=0, ge=0, lt=3)
-    index: int = Field(default=0, ge=0, lt=64)
+    layer: int = Field(default=0, ge=0, lt=2 * MAX_LAYERS)
+    index: int = Field(default=0, ge=0, lt=MAX_UNITS)
     changes: dict = Field(default_factory=dict)
     point: Point = (WIDTH / 2, HEIGHT / 2)
     food_kind: FoodKind = "algae"
@@ -45,7 +45,7 @@ class Command(BaseModel):
 
 def _default_selected(world: World) -> int | None:
     swimmers = world.state.swimmers
-    for preferred in ("predictive", "adaptive"):
+    for preferred in ("hybrid", "predictive", "adaptive"):
         match = next((s.id for s in swimmers if s.kind == preferred), None)
         if match is not None:
             return match

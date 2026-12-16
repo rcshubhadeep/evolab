@@ -2,11 +2,11 @@
   "count": {
     "label": "Starting count",
     "effect": "Number of founder swimmers of this type placed at reset. Total founders across all types cannot exceed 96.",
-    "selection": "Types that share the same hidden layer shape and activation start with matched initial policy weights for fair comparison."
+    "selection": "Single-pathway types that share the same hidden layer shape and activation start with matched initial policy weights."
   },
   "hidden": {
     "label": "Hidden layers",
-    "effect": "Up to three hidden layer widths (1 to 64 units each). An empty list connects sensors directly to the three outputs.",
+    "effect": "Up to four hidden layer widths (1 to 128 units each). An empty list connects sensors directly to the three outputs.",
     "selection": "More units can represent richer rules, but every enabled hidden unit costs thinking energy each step and adds weights that cost upkeep when plastic."
   },
   "activation": {
@@ -16,17 +16,17 @@
   },
   "plastic": {
     "label": "Plastic layers",
-    "effect": "Which layers update during a swimmer's life: output (motor and value heads only) or all (every layer in the network).",
+    "effect": "Which layers update during a swimmer's life: output (motor and value heads only) or all (every layer in the plastic pathway).",
     "selection": "Updating all layers lets a swimmer reshape sensory features during life, at the cost of higher plasticity upkeep per step."
   },
   "rate": {
     "label": "Adaptive learning rate",
-    "effect": "Step size multiplying the eligibility trace and scaled meal gain when an Adaptive swimmer eats.",
+    "effect": "Step size multiplying the eligibility trace and scaled meal gain when an Adaptive swimmer or Adaptive hybrid eats.",
     "selection": "Larger rates shift behavior quickly after a single meal, while smaller rates average across more meals and resist noisy updates."
   },
   "actor_rate": {
     "label": "Actor learning rate",
-    "effect": "Step size for Predictive policy weight updates driven by the temporal-difference surprise at every step.",
+    "effect": "Step size for Predictive policy updates driven by the temporal-difference surprise at every step.",
     "selection": "Too high destabilizes steering from noisy rewards; too low slows within-lifetime adaptation to seasonal or toxic changes."
   },
   "critic_rate": {
@@ -43,5 +43,35 @@
     "label": "Trace decay",
     "effect": "Eligibility trace decay per step (lambda, 0 to 0.999) controlling how far back credit reaches for recent actions.",
     "selection": "Higher decay links meals or energy changes to earlier turns; lower decay restricts updates to the immediately preceding step."
+  },
+  "learner": {
+    "label": "Paired learner",
+    "effect": "Which learning algorithm runs in the Hybrid's plastic pathway alongside its fixed Instinct pathway: adaptive (meal REINFORCE) or predictive (online TD(lambda) actor-critic).",
+    "selection": "Adaptive pays upkeep only on policy weights and updates on meals; Predictive adds a value head and learns from net energy change every step."
+  },
+  "instinct_hidden": {
+    "label": "Instinct hidden layers",
+    "effect": "Up to four hidden layers (1 to 128 units each) for the Hybrid's fixed Instinct pathway. Pays thinking cost but zero plasticity upkeep.",
+    "selection": "Provides a stable evolved reflex backbone that cannot be corrupted by noisy lifetime updates."
+  },
+  "instinct_activation": {
+    "label": "Instinct activation",
+    "effect": "Nonlinearity (tanh or ReLU) applied to hidden layers in the Hybrid's fixed Instinct pathway.",
+    "selection": "Shapes how hard-wired reflexes respond to directional sensors."
+  },
+  "learner_hidden": {
+    "label": "Learner hidden layers",
+    "effect": "Up to four hidden layers (1 to 128 units each) for the Hybrid's plastic pathway. Pays both thinking cost and plasticity upkeep.",
+    "selection": "Adds capacity for within-lifetime adjustments on top of the Instinct backbone."
+  },
+  "learner_activation": {
+    "label": "Learner activation",
+    "effect": "Nonlinearity (tanh or ReLU) applied to hidden layers in the Hybrid's plastic pathway.",
+    "selection": "Shapes how rapidly the plastic branch separates seasonal or toxic signals."
+  },
+  "beta": {
+    "label": "Initial blend (beta)",
+    "effect": "Founder mixing weight (0 to 1) scaling the plastic pathway's contribution: mu = mu_instinct + beta * mu_learner. Mutates at birth with standard deviation equal to mutation.",
+    "selection": "Evolution directly tunes beta across generations: lineages can lean toward pure Instinct (beta -> 0) or rely more heavily on learned adjustments (beta -> 1)."
   }
 }

@@ -76,11 +76,44 @@ function NetworkMap({
   brain: b,
   id,
   settings,
+  layerOffset = 0,
+  title,
 }: {
   brain: Brain;
   id: number;
   settings: Frame["settings"];
+  layerOffset?: number;
+  title?: string;
 }) {
+  if (b.hybrid) {
+    const instLayers = b.hybrid.instinct.layers.length;
+    return (
+      <div className="hybrid-maps">
+        <div className="hybrid-beta-bar">
+          <span>
+            Learner blend <b>β = {b.hybrid.beta.toFixed(3)}</b>
+          </span>
+          <small>
+            {b.hybrid.learner} residual · μ = μ_inst + β·μ_learn
+          </small>
+        </div>
+        <NetworkMap
+          brain={b.hybrid.instinct}
+          id={id}
+          settings={settings}
+          layerOffset={0}
+          title="Instinct pathway (fixed)"
+        />
+        <NetworkMap
+          brain={b.hybrid.learner_net}
+          id={id}
+          settings={settings}
+          layerOffset={instLayers}
+          title={`Learner pathway (${b.hybrid.learner})`}
+        />
+      </div>
+    );
+  }
   if (b.connections.length === 0) {
     return (
       <div className="custom-net-summary">
@@ -140,6 +173,7 @@ function NetworkMap({
 
   return (
     <>
+      {title && <div className="pathway-map-label">{title}</div>}
       <svg
         className="network"
         viewBox={`0 0 ${width} ${height}`}
@@ -176,7 +210,8 @@ function NetworkMap({
           const hiddenIdx = col - 1;
           const r = nodeRadius(col);
           return layer.map((v, i) => {
-            const mute = () => send("mute", { id, layer: hiddenIdx, index: i });
+            const mute = () =>
+              send("mute", { id, layer: layerOffset + hiddenIdx, index: i });
             const disabled = isHidden && !!b.muted[hiddenIdx]?.[i];
             const label = isInput
               ? inputLabels[i] ?? `In ${i + 1}`
@@ -375,6 +410,16 @@ export function Inspector({ frame: f }: { frame: Frame }) {
                   {f.metrics.mean_spread}°
                 </small>
               )}
+            </div>
+          )}
+          {s.kind === "hybrid" && f.brain.hybrid && (
+            <div className="vision">
+              <span>
+                Blend β <b>{f.brain.hybrid.beta.toFixed(3)}</b>
+              </span>
+              <span>
+                Pop. mean β <b>{(f.metrics.mean_beta ?? 0).toFixed(3)}</b>
+              </span>
             </div>
           )}
           <div className="sectionTitle divider">

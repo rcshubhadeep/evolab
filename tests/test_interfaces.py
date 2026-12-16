@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from evolab.api import create_app
-from evolab.brains import AdaptiveConfig, InstinctConfig, PredictiveConfig
+from evolab.brains import AdaptiveConfig, HybridConfig, InstinctConfig, PredictiveConfig
 from evolab.cli import main
 from evolab.habitats import Environment
 from evolab.world import BRAIN_GUIDES, CONDITIONS, PARAMETERS, Settings, World
@@ -41,6 +41,7 @@ def test_every_setting_has_guidance():
         "instinct",
         "adaptive",
         "predictive",
+        "hybrid",
         "custom",
     }
     assert (PARAMETERS | CONDITIONS).keys() == Settings.model_fields.keys() - reset_only
@@ -53,18 +54,21 @@ def test_every_setting_has_guidance():
         set(InstinctConfig.model_fields)
         | set(AdaptiveConfig.model_fields)
         | set(PredictiveConfig.model_fields)
+        | set(HybridConfig.model_fields)
     )
     assert BRAIN_GUIDES.keys() == all_brain_fields
     for key in Settings.explain_keys():
         assert Settings().explain(key)
 
 
-@pytest.mark.parametrize("name", [*get_args(Environment), "conditions", "predictive"])
+@pytest.mark.parametrize("name", [*get_args(Environment), "conditions", "predictive", "hybrid"])
 def test_interface_parity(name, tmp_path, monkeypatch, capsys):
     config = CONFIGS / f"{name}.json"
     raw = json.loads(config.read_text())
     settings = Settings().merge(raw)
-    expected_env = {"conditions": "pond", "predictive": "seasonal"}.get(name, name)
+    expected_env = {"conditions": "pond", "predictive": "seasonal", "hybrid": "seasonal"}.get(
+        name, name
+    )
     assert settings.environment == expected_env
     reference = World(settings)
     cli_save = tmp_path / "cli.json"

@@ -8,7 +8,7 @@ from websockets.sync.client import connect
 
 
 def run(url, preset, steps):
-    with connect(url, max_size=32_000_000, proxy=None) as ws:
+    with connect(url, max_size=64_000_000, proxy=None) as ws:
 
         def receive():
             reply = json.loads(ws.recv(timeout=30))

@@ -69,6 +69,26 @@ export function weightCounts(
   return { total, plastic: plasticWeights, hiddenUnits };
 }
 
+export function hybridWeightCounts(
+  inputs: number,
+  cfg: Frame["settings"]["hybrid"],
+) {
+  const inst = weightCounts(inputs, cfg.instinct_hidden, false, "none");
+  const lrn = weightCounts(
+    inputs,
+    cfg.learner_hidden,
+    cfg.learner === "predictive",
+    cfg.plastic,
+  );
+  return {
+    total: inst.total + lrn.total,
+    plastic: lrn.plastic,
+    hiddenUnits: inst.hiddenUnits + lrn.hiddenUnits,
+    instinct: inst,
+    learner: lrn,
+  };
+}
+
 function example(name: Key, f: Frame) {
   const { value } = control(name, f);
   const { living, movement, thinking, learning } = f.settings;

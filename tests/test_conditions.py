@@ -138,6 +138,7 @@ def test_paused_interventions_do_not_advance_time():
                 "instinct": {"count": 0},
                 "adaptive": {"count": 1},
                 "predictive": {"count": 0},
+                "hybrid": {"count": 0},
             },
         )
     )

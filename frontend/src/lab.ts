@@ -1,20 +1,29 @@
 import { create } from "zustand";
 
 export type Point = [number, number];
-export type BuiltinKind = "predictive" | "adaptive" | "instinct";
+export type BuiltinKind = "hybrid" | "predictive" | "adaptive" | "instinct";
+export type HybridLearner = "adaptive" | "predictive";
 export type Kind = string;
 export type Environment = "pond" | "archipelago" | "seasonal" | "tidal";
 export type FoodKind = "algae" | "spores" | "poison";
 export type Activation = "tanh" | "relu";
 export type Plasticity = "output" | "all";
 
+export const MAX_LAYERS = 4;
+export const MAX_UNITS = 128;
+
 export const BUILTIN_KINDS: BuiltinKind[] = [
+  "hybrid",
   "predictive",
   "adaptive",
   "instinct",
 ];
 
-export const KIND_COLORS: Record<string, { ui: string; chart: string; pond: number }> = {
+export const KIND_COLORS: Record<
+  string,
+  { ui: string; chart: string; pond: number }
+> = {
+  hybrid: { ui: "#13734a", chart: "#189962", pond: 0x4ef0a8 },
   predictive: { ui: "#6243c2", chart: "#7c5ce6", pond: 0xb197ff },
   adaptive: { ui: "#046577", chart: "#058e88", pond: 0x61dfeb },
   instinct: { ui: "#a0481d", chart: "#df7036", pond: 0xffb47c },
@@ -22,14 +31,15 @@ export const KIND_COLORS: Record<string, { ui: string; chart: string; pond: numb
 
 const CUSTOM_PALETTE = [
   { ui: "#a33b72", chart: "#c44b8b", pond: 0xf284c0 },
-  { ui: "#2d6a4f", chart: "#40916c", pond: 0x74e3a8 },
   { ui: "#8a5a00", chart: "#c4841d", pond: 0xffd166 },
+  { ui: "#2d5a88", chart: "#3b82c4", pond: 0x7bc2ff },
 ];
 
 export function kindColor(kind: string) {
   if (kind in KIND_COLORS) return KIND_COLORS[kind];
   let hash = 0;
-  for (let i = 0; i < kind.length; i++) hash = (hash * 31 + kind.charCodeAt(i)) | 0;
+  for (let i = 0; i < kind.length; i++)
+    hash = (hash * 31 + kind.charCodeAt(i)) | 0;
   return CUSTOM_PALETTE[Math.abs(hash) % CUSTOM_PALETTE.length];
 }
 
@@ -51,6 +61,22 @@ export type AdaptiveConfig = InstinctConfig & {
 
 export type PredictiveConfig = InstinctConfig & {
   plastic: Plasticity;
+  actor_rate: number;
+  critic_rate: number;
+  discount: number;
+  trace_decay: number;
+};
+
+export type HybridConfig = {
+  count: number;
+  learner: HybridLearner;
+  instinct_hidden: number[];
+  instinct_activation: Activation;
+  learner_hidden: number[];
+  learner_activation: Activation;
+  plastic: Plasticity;
+  beta: number;
+  rate: number;
   actor_rate: number;
   critic_rate: number;
   discount: number;
@@ -108,6 +134,12 @@ export type Brain = {
   value: number | null;
   params: number;
   plastic: number;
+  hybrid?: {
+    beta: number;
+    learner: HybridLearner;
+    instinct: Brain;
+    learner_net: Brain;
+  };
 };
 
 export type EquationTerm = {
@@ -126,6 +158,8 @@ export type Equations = {
     value: number | null;
     reward: number | null;
     td_error: number | null;
+    beta?: number | null;
+    learner?: HybridLearner;
   };
   sections: { title: string; lines: string[] }[];
   terms: Record<string, EquationTerm>;
@@ -138,6 +172,7 @@ export type Settings = Conditions & {
   instinct: InstinctConfig;
   adaptive: AdaptiveConfig;
   predictive: PredictiveConfig;
+  hybrid: HybridConfig;
   custom: Record<string, CustomConfig>;
 } & Record<
     | "seed"
@@ -214,7 +249,8 @@ function muteLabel(before: boolean[][], after: boolean[][]): string {
   for (let l = 0; l < after.length; l++) {
     for (let i = 0; i < after[l].length; i++) {
       if (after[l][i] !== before[l]?.[i]) {
-        const prefix = after.length > 1 ? `L${l + 1} · Neuron ${i + 1}` : `Neuron ${i + 1}`;
+        const prefix =
+          after.length > 1 ? `L${l + 1} · Neuron ${i + 1}` : `Neuron ${i + 1}`;
         return `${prefix} ${after[l][i] ? "muted" : "enabled"}`;
       }
     }
@@ -250,7 +286,7 @@ export function connect() {
       return;
     }
     const frame: Frame = data;
-    if (frame.settings?.predictive === undefined) {
+    if (frame.settings?.hybrid === undefined) {
       socket.close();
       update({
         error:

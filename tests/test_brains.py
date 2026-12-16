@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 from evolab import (
     CustomBrain,
+    HybridBrain,
+    HybridConfig,
     MLPBrain,
     PredictiveConfig,
     Settings,
@@ -19,7 +21,7 @@ from evolab import (
     encode_array,
 )
 from evolab.api import create_app
-from evolab.brains import NOISE, _infer_single, step_predictive
+from evolab.brains import NOISE, _infer_single, step_hybrid, step_predictive
 from evolab.cli import main
 
 
@@ -154,23 +156,94 @@ def test_predictive_td_delta_and_weight_update_arithmetic():
     )
 
 
-@pytest.mark.parametrize("hidden", [[], [8], [10, 6], [6, 6, 4]])
+@pytest.mark.parametrize("hidden", [[], [8], [10, 6], [6, 6, 4], [8, 6, 6, 4], [128]])
 def test_variable_depths_work_for_all_builtin_kinds(hidden):
     cfg = Settings(
         instinct={"count": 2, "hidden": hidden},
         adaptive={"count": 2, "hidden": hidden, "plastic": "all"},
         predictive={"count": 2, "hidden": hidden, "plastic": "all"},
+        hybrid={"count": 2, "instinct_hidden": hidden[:2], "learner_hidden": hidden},
     )
     w = World(cfg)
     w.run(5)
     for s in w.state.swimmers:
         info = w.inspect(s)
-        assert len(info["layers"]) == len(hidden)
-        assert len(info["connections"]) == len(hidden) + 1
+        if s.kind == "hybrid":
+            assert info["hybrid"] is not None
+            assert len(info["hybrid"]["learner_net"]["layers"]) == len(hidden)
+        else:
+            assert len(info["layers"]) == len(hidden)
+            assert len(info["connections"]) == len(hidden) + 1
         eq = w.equations(s)
         assert eq["sections"] and eq["terms"]
     restored = World.restore(w.snapshot())
     assert restored.run(5) == w.run(5)
+
+
+@pytest.mark.parametrize("learner", ["adaptive", "predictive"])
+def test_hybrid_dual_pathway_gradients_inheritance_and_muting(learner):
+    rng = np.random.default_rng(19)
+    cfg = HybridConfig(
+        count=2,
+        learner=learner,
+        instinct_hidden=[6],
+        learner_hidden=[5, 4],
+        plastic="all",
+        beta=0.4,
+    )
+    brain = HybridBrain.create(rng, 6, cfg)
+    inst_before = [w.copy() for w in brain.instinct.layers]
+    x = rng.uniform(0.1, 0.9, (1, 6)).astype(np.float32)
+    noise = rng.standard_normal((1, 3)).astype(np.float32)
+
+    clone = brain.clone()
+    step_hybrid([clone], x, noise, cfg, "cpu")
+    # Instinct pathway is never modified by learning and pays zero plasticity upkeep.
+    for a, b in zip(clone.instinct.layers, inst_before, strict=True):
+        np.testing.assert_array_equal(a, b)
+    assert clone.plastic_weights == clone.learner.plastic_weights
+    assert clone.enabled_units == 6 + 5 + 4
+
+    # Finite-difference check on learner output layer confirms beta chain rule.
+    eps = 1e-3
+
+    def combined_obj(hb: HybridBrain) -> float:
+        _, li, _ = _infer_single(hb.instinct, x, "cpu")
+        _, ll, _ = _infer_single(hb.learner, x, "cpu")
+        mu = li[0] + hb.beta * ll[0]
+        return float(np.sum(mu * (noise[0] / NOISE)))
+
+    analytic = clone.learner.actor_traces[-1]
+    numeric = np.zeros_like(analytic)
+    for r in range(numeric.shape[0]):
+        for c in range(numeric.shape[1]):
+            plus, minus = brain.clone(), brain.clone()
+            plus.learner.layers[-1][r, c] += eps
+            minus.learner.layers[-1][r, c] -= eps
+            numeric[r, c] = (combined_obj(plus) - combined_obj(minus)) / (2 * eps)
+    np.testing.assert_allclose(analytic, numeric, atol=2e-2, rtol=2e-2)
+
+    # Inheritance: both pathways stay separate and beta mutates cleanly.
+    exact_child = brain.spawn(np.random.default_rng(0), 0.0)
+    assert exact_child.beta == brain.beta
+    mutated_child = brain.spawn(np.random.default_rng(0), 0.1)
+    assert 0.0 <= mutated_child.beta <= 1.0 and mutated_child.beta != brain.beta
+
+    # Muting works across both instinct (layer 0) and learner (layers 1..2) pathways.
+    w = World(Settings(instinct={"count": 0}, adaptive={"count": 0}, predictive={"count": 0}, hybrid=cfg))
+    s = w.state.swimmers[0]
+    w.mute(s, 0, 1)  # instinct layer 0
+    w.mute(s, 2, 0)  # learner layer 1
+    info = w.inspect(s)
+    assert info["hybrid"]["instinct"]["layers"][0][1] == 0
+    assert info["hybrid"]["learner_net"]["layers"][1][0] == 0
+    eq = w.equations(s)
+    assert eq["summary"]["beta"] == pytest.approx(0.4)
+    assert "β" in eq["terms"]
+    assert w.metrics()["mean_beta"] == pytest.approx(0.4)
+    w.run(4)
+    snap = json.loads(json.dumps(w.snapshot()))
+    assert World.restore(snap).run(4) == w.run(4)
 
 
 def test_sparse_connections_capped_for_large_layers():
@@ -262,6 +335,7 @@ def test_custom_python_brain_lifecycle_and_snapshot():
         instinct={"count": 1},
         adaptive={"count": 0},
         predictive={"count": 0},
+        hybrid={"count": 0},
         custom={"toy": {"count": 2, "brain": "toy_algo", "params": {"lr": 0.02}}},
     )
     registry = {"toy_algo": ToyCustomBrain}
@@ -297,6 +371,7 @@ def test_custom_brain_via_websocket_api():
                     "instinct": {"count": 0},
                     "adaptive": {"count": 0},
                     "predictive": {"count": 0},
+                    "hybrid": {"count": 0},
                     "custom": {"toy": {"count": 2, "brain": "toy_algo"}},
                 },
             }
@@ -324,6 +399,7 @@ def test_custom_brain_via_cli_plugin(tmp_path, monkeypatch, capsys):
                 "instinct": {"count": 1},
                 "adaptive": {"count": 0},
                 "predictive": {"count": 0},
+                "hybrid": {"count": 0},
                 "custom": {"hebbian_mlp": {"count": 2, "params": {"hidden": 6}}},
             }
         )

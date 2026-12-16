@@ -4,6 +4,13 @@
   "instinct": { "count": 6, "hidden": [8], "activation": "tanh" },
   "adaptive": { "count": 6, "hidden": [8], "activation": "tanh", "plastic": "output" },
   "predictive": { "count": 6, "hidden": [8], "activation": "tanh", "plastic": "all" },
+  "hybrid": {
+    "count": 6,
+    "learner": "predictive",
+    "instinct_hidden": [8],
+    "learner_hidden": [8],
+    "beta": 0.5
+  },
   "food": 115,
   "regen": 3,
   "nutrition": 26,

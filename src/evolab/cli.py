@@ -48,6 +48,7 @@ def main():
     run.add_argument("--instinct", type=int, help="Initial instinct count")
     run.add_argument("--adaptive", type=int, help="Initial adaptive count")
     run.add_argument("--predictive", type=int, help="Initial predictive count")
+    run.add_argument("--hybrid", type=int, help="Initial hybrid count")
     source = run.add_mutually_exclusive_group()
     source.add_argument("--config", type=Path)
     source.add_argument("--load", type=Path)
@@ -86,7 +87,7 @@ def main():
             create_app(args.device),
             host="127.0.0.1",
             port=args.port,
-            ws_max_size=32 * 1024 * 1024,
+            ws_max_size=64 * 1024 * 1024,
         )
         return
 
@@ -145,6 +146,7 @@ def main():
             ("instinct", args.instinct),
             ("adaptive", args.adaptive),
             ("predictive", args.predictive),
+            ("hybrid", args.hybrid),
         )
         if value is not None
     }

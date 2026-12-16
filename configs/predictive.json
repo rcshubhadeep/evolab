@@ -6,6 +6,7 @@
   "spore_energy": 12,
   "instinct": { "count": 0 },
   "adaptive": { "count": 0 },
+  "hybrid": { "count": 0 },
   "predictive": {
     "count": 12,
     "hidden": [16, 16],

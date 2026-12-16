@@ -114,6 +114,7 @@ def test_initial_counts_and_matched_weights(instinct, adaptive, predictive):
         instinct={"count": instinct},
         adaptive={"count": adaptive},
         predictive={"count": predictive},
+        hybrid={"count": 0},
     )
     world = World(settings)
     m = world.metrics()
@@ -158,7 +159,14 @@ def test_matched_weights_only_group_identical_shapes():
 
 def test_each_shorthand_and_deep_merge():
     w1 = World(each=4)
-    w2 = World(Settings(instinct={"count": 4}, adaptive={"count": 4}, predictive={"count": 4}))
+    w2 = World(
+        Settings(
+            instinct={"count": 4},
+            adaptive={"count": 4},
+            predictive={"count": 4},
+            hybrid={"count": 4},
+        )
+    )
     assert w1.snapshot() == w2.snapshot()
 
     base = Settings(predictive={"count": 5, "hidden": [16, 8], "discount": 0.95})
@@ -171,13 +179,15 @@ def test_each_shorthand_and_deep_merge():
 @pytest.mark.parametrize(
     "changes",
     [
-        {"instinct": {"count": 96}, "adaptive": {"count": 1}},
+        {"instinct": {"count": 96}, "adaptive": {"count": 1}, "hybrid": {"count": 0}},
         {"instinct": {"count": -1}},
         {"adaptive": {"count": 0.5}},
         {"predictive": {"count": True}},
-        {"instinct": {"hidden": [8, 8, 8, 8]}},
+        {"hybrid": {"count": 97}},
+        {"hybrid": {"beta": 1.5}},
+        {"instinct": {"hidden": [8, 8, 8, 8, 8]}},
         {"instinct": {"hidden": [0]}},
-        {"instinct": {"hidden": [65]}},
+        {"instinct": {"hidden": [129]}},
         {"instinct": {"hidden": [True]}},
     ],
 )

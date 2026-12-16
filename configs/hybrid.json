@@ -1,0 +1,23 @@
+{
+  "environment": "seasonal",
+  "seed": 42,
+  "season_steps": 400,
+  "poison_rate": 0.12,
+  "nutrition": 30,
+  "spore_energy": 10,
+  "instinct": { "count": 6, "hidden": [8], "activation": "tanh" },
+  "adaptive": { "count": 0 },
+  "predictive": { "count": 6, "hidden": [8], "activation": "tanh" },
+  "hybrid": {
+    "count": 12,
+    "learner": "predictive",
+    "instinct_hidden": [8],
+    "instinct_activation": "tanh",
+    "learner_hidden": [12],
+    "learner_activation": "relu",
+    "plastic": "all",
+    "beta": 0.5
+  },
+  "thinking": 0.002,
+  "learning": 0.15
+}

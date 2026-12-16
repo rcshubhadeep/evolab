@@ -76,7 +76,10 @@ export function EquationPanel({ equations }: { equations: Equations }) {
   );
 
   const { summary } = equations;
-  const showTelemetry = summary.kind === "predictive" || summary.value !== null;
+  const showTelemetry =
+    summary.kind === "predictive" ||
+    summary.value !== null ||
+    summary.beta !== null && summary.beta !== undefined;
   const fmt = (n: number | null, signed = false) =>
     n === null ? "pending" : (signed && n >= 0 ? "+" : "") + n.toFixed(3);
 
@@ -96,28 +99,38 @@ export function EquationPanel({ equations }: { equations: Equations }) {
 
       {showTelemetry && (
         <div className="td-strip">
-          <div>
-            <span>Value V(s)</span>
-            <b>{fmt(summary.value, true)}</b>
-          </div>
-          <div>
-            <span>Step r</span>
-            <b>{fmt(summary.reward, true)}</b>
-          </div>
-          <div>
-            <span>Surprise δ</span>
-            <b
-              className={
-                summary.td_error === null
-                  ? ""
-                  : summary.td_error >= 0
-                    ? "td-pos"
-                    : "td-neg"
-              }
-            >
-              {fmt(summary.td_error, true)}
-            </b>
-          </div>
+          {summary.beta !== null && summary.beta !== undefined && (
+            <div>
+              <span>Blend β</span>
+              <b>{summary.beta.toFixed(3)}</b>
+            </div>
+          )}
+          {(summary.kind === "predictive" || summary.value !== null) && (
+            <>
+              <div>
+                <span>Value V(s)</span>
+                <b>{fmt(summary.value, true)}</b>
+              </div>
+              <div>
+                <span>Step r</span>
+                <b>{fmt(summary.reward, true)}</b>
+              </div>
+              <div>
+                <span>Surprise δ</span>
+                <b
+                  className={
+                    summary.td_error === null
+                      ? ""
+                      : summary.td_error >= 0
+                        ? "td-pos"
+                        : "td-neg"
+                  }
+                >
+                  {fmt(summary.td_error, true)}
+                </b>
+              </div>
+            </>
+          )}
         </div>
       )}
 

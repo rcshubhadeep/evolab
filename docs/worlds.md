@@ -23,6 +23,7 @@ uv run evolab explain predictive.discount
 | Tidal Channel | [tidal.json](../configs/tidal.json) | `tidal` | Eastward current (`current_speed` 0–3) wrapping horizontally. |
 | All conditions | [conditions.json](../configs/conditions.json) | `pond` | Poison, day/night, moving food, short-term memory, and sensor evolution enabled. |
 | Deep Predictive | [predictive.json](../configs/predictive.json) | `seasonal` | 12 Predictive swimmers with `[16, 16]` ReLU brains in Seasonal Lagoon. |
+| Hybrid vs. Specialists | [hybrid.json](../configs/hybrid.json) | `seasonal` | 12 dual-pathway Hybrids (`[8]` Instinct + `[12]` ReLU Predictive, evolvable $\beta$) competing with Instinct and Predictive in Seasonal Lagoon + poison. |
 
 Presets can omit any field — omitted fields inherit defaults from
 [Settings](../src/evolab/world.py) via deep merge:

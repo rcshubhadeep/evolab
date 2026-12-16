@@ -1,4 +1,4 @@
-"""Batched neural policies, online actor-critic learning, and custom Python brain API."""
+"""Batched neural policies, online actor-critic learning, dual-pathway hybrids, and custom Python brain API."""
 
 from __future__ import annotations
 
@@ -16,11 +16,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .habitats import CAP
 
-BUILTIN_KINDS = ("instinct", "adaptive", "predictive")
-BuiltinKind = Literal["instinct", "adaptive", "predictive"]
+BUILTIN_KINDS = ("instinct", "adaptive", "predictive", "hybrid")
+BuiltinKind = Literal["instinct", "adaptive", "predictive", "hybrid"]
+SingleKind = Literal["instinct", "adaptive", "predictive"]
+HybridLearner = Literal["adaptive", "predictive"]
 Activation = Literal["tanh", "relu"]
 Plasticity = Literal["output", "all"]
 
+MAX_LAYERS = 4
+MAX_UNITS = 128
 OUTPUTS = 3
 NOISE = 0.23
 POLICY_CLIP = 3.0
@@ -29,6 +33,8 @@ TRACE_CLIP = 20.0
 MAX_EDGES = 160
 ARRAY_LIMIT = 1e4
 
+HiddenLayers = list[Annotated[int, Field(ge=1, le=MAX_UNITS, strict=True)]]
+
 
 class _ConfigModel(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
@@ -36,9 +42,7 @@ class _ConfigModel(BaseModel):
 
 class InstinctConfig(_ConfigModel):
     count: int = Field(default=6, ge=0, le=CAP, strict=True)
-    hidden: list[Annotated[int, Field(ge=1, le=64, strict=True)]] = Field(
-        default_factory=lambda: [8], max_length=3
-    )
+    hidden: HiddenLayers = Field(default_factory=lambda: [8], max_length=MAX_LAYERS)
     activation: Activation = "tanh"
 
     @property
@@ -60,13 +64,60 @@ class PredictiveConfig(InstinctConfig):
     trace_decay: float = Field(default=0.9, ge=0, le=0.999)
 
 
+class HybridConfig(_ConfigModel):
+    count: int = Field(default=6, ge=0, le=CAP, strict=True)
+    learner: HybridLearner = "predictive"
+    instinct_hidden: HiddenLayers = Field(default_factory=lambda: [8], max_length=MAX_LAYERS)
+    instinct_activation: Activation = "tanh"
+    learner_hidden: HiddenLayers = Field(default_factory=lambda: [8], max_length=MAX_LAYERS)
+    learner_activation: Activation = "tanh"
+    plastic: Plasticity = "all"
+    beta: float = Field(default=0.5, ge=0, le=1)
+    rate: float = Field(default=0.002, ge=0, le=0.1)
+    actor_rate: float = Field(default=0.0001, ge=0, le=0.1)
+    critic_rate: float = Field(default=0.001, ge=0, le=0.2)
+    discount: float = Field(default=0.97, ge=0, le=0.999)
+    trace_decay: float = Field(default=0.9, ge=0, le=0.999)
+
+    @property
+    def instinct_config(self) -> InstinctConfig:
+        return InstinctConfig(
+            count=self.count,
+            hidden=list(self.instinct_hidden),
+            activation=self.instinct_activation,
+        )
+
+    @property
+    def learner_config(self) -> AdaptiveConfig | PredictiveConfig:
+        if self.learner == "adaptive":
+            return AdaptiveConfig(
+                count=self.count,
+                hidden=list(self.learner_hidden),
+                activation=self.learner_activation,
+                plastic=self.plastic,
+                rate=self.rate,
+                trace_decay=self.trace_decay,
+            )
+        return PredictiveConfig(
+            count=self.count,
+            hidden=list(self.learner_hidden),
+            activation=self.learner_activation,
+            plastic=self.plastic,
+            actor_rate=self.actor_rate,
+            critic_rate=self.critic_rate,
+            discount=self.discount,
+            trace_decay=self.trace_decay,
+        )
+
+
 class CustomConfig(_ConfigModel):
     count: int = Field(default=0, ge=0, le=CAP, strict=True)
     brain: str = ""
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-BuiltinConfig = InstinctConfig | AdaptiveConfig | PredictiveConfig
+SingleConfig = InstinctConfig | AdaptiveConfig | PredictiveConfig
+BuiltinConfig = SingleConfig | HybridConfig
 
 
 def encode_array(arr: np.ndarray) -> dict[str, Any]:
@@ -116,6 +167,8 @@ def init_policy_layers(
     inputs: int,
     hidden: tuple[int, ...] | list[int],
     activation: Activation,
+    *,
+    eat_bias: float = 0.75,
 ) -> list[np.ndarray]:
     """Initialize policy matrices with fan-in scaling, damped turn weights and eat bias."""
     shapes = layer_shapes(inputs, hidden)
@@ -127,7 +180,7 @@ def init_policy_layers(
         w = rng.normal(0.0, scale, (rows, cols)).astype(np.float32)
         if is_output:
             w[:, 0] *= 0.42
-            w[-1, 2] += 0.75
+            w[-1, 2] += eat_bias
         layers.append(w)
     return layers
 
@@ -140,13 +193,11 @@ def _top_connections(
     limit: int = MAX_EDGES,
 ) -> dict[str, Any]:
     """Select the strongest non-bias edges for Inspector rendering."""
-    # weight_matrix excludes the bias row: shape (fan_in, fan_out)
     w = weight_matrix[:-1]
     fan_in, fan_out = w.shape
     total = int(fan_in * fan_out)
     signals = w * source_acts[:, None]
     strength = np.abs(signals).astype(np.float64)
-    # Tie-break zero-activation inputs by |weight| so structure stays visible when paused.
     score = strength + 1e-6 * np.abs(w)
     if src_muted:
         mask = np.array(src_muted, dtype=bool)
@@ -169,12 +220,12 @@ def _top_connections(
 
 
 class MLPBrain:
-    """In-memory neural policy (and optional critic) for built-in swimmer kinds."""
+    """In-memory neural policy (and optional critic) for single-pathway swimmer kinds."""
 
     def __init__(
         self,
         *,
-        kind: BuiltinKind,
+        kind: SingleKind,
         inputs: int,
         hidden: tuple[int, ...],
         activation: Activation,
@@ -195,7 +246,7 @@ class MLPBrain:
         last_td: float | None = None,
         last_value: float | None = None,
     ):
-        self.kind: BuiltinKind = kind
+        self.kind: SingleKind = kind
         self.inputs: int = inputs
         self.hidden: tuple[int, ...] = tuple(hidden)
         self.activation: Activation = activation
@@ -261,18 +312,19 @@ class MLPBrain:
     def create(
         cls,
         rng: np.random.Generator,
-        kind: BuiltinKind,
+        kind: SingleKind,
         inputs: int,
-        cfg: BuiltinConfig,
+        cfg: SingleConfig,
         *,
         base_layers: list[np.ndarray] | None = None,
+        eat_bias: float = 0.75,
     ) -> MLPBrain:
         hidden = tuple(cfg.hidden)
         plastic: Plasticity | None = None if kind == "instinct" else cfg.plastic  # type: ignore[union-attr]
         if base_layers is not None:
             layers = [w.copy() for w in base_layers]
         else:
-            layers = init_policy_layers(rng, inputs, hidden, cfg.activation)
+            layers = init_policy_layers(rng, inputs, hidden, cfg.activation, eat_bias=eat_bias)
         born = [w.copy() for w in layers]
         value = None
         born_value = None
@@ -412,9 +464,9 @@ class MLPBrain:
         cls,
         data: Any,
         *,
-        kind: BuiltinKind,
+        kind: SingleKind,
         inputs: int,
-        cfg: BuiltinConfig,
+        cfg: SingleConfig,
     ) -> MLPBrain:
         if not isinstance(data, dict):
             raise TypeError("Invalid brain snapshot")
@@ -521,6 +573,143 @@ class MLPBrain:
             and self.activation == other.activation
             and self.plastic == other.plastic
             and self.to_state() == other.to_state()
+        )
+
+
+class HybridBrain:
+    """Dual-pathway residual brain pairing fixed Instinct with Adaptive or Predictive learning.
+
+    Combined pre-noise policy logits: mu = mu_instinct + beta * mu_learner.
+    Both pathways are inherited separately with mutation; beta also mutates at birth.
+    """
+
+    def __init__(self, *, instinct: MLPBrain, learner: MLPBrain, beta: float):
+        self.kind: Literal["hybrid"] = "hybrid"
+        self.instinct = instinct
+        self.learner = learner
+        self.beta = float(np.clip(beta, 0.0, 1.0))
+
+    @property
+    def learner_kind(self) -> HybridLearner:
+        return self.learner.kind  # type: ignore[return-value]
+
+    @property
+    def inputs(self) -> int:
+        return self.instinct.inputs
+
+    @property
+    def enabled_units(self) -> int:
+        return self.instinct.enabled_units + self.learner.enabled_units
+
+    @property
+    def total_weights(self) -> int:
+        return self.instinct.total_weights + self.learner.total_weights
+
+    @property
+    def plastic_weights(self) -> int:
+        return self.learner.plastic_weights
+
+    @property
+    def muted(self) -> list[list[bool]]:
+        return [*self.instinct.muted, *self.learner.muted]
+
+    @classmethod
+    def create(
+        cls,
+        rng: np.random.Generator,
+        inputs: int,
+        cfg: HybridConfig,
+    ) -> HybridBrain:
+        instinct = MLPBrain.create(rng, "instinct", inputs, cfg.instinct_config, eat_bias=0.75)
+        learner = MLPBrain.create(rng, cfg.learner, inputs, cfg.learner_config, eat_bias=0.0)
+        return cls(instinct=instinct, learner=learner, beta=cfg.beta)
+
+    def spawn(self, rng: np.random.Generator, mutation: float) -> HybridBrain:
+        child_beta = float(np.clip(self.beta + rng.normal(0.0, mutation), 0.0, 1.0))
+        return HybridBrain(
+            instinct=self.instinct.spawn(rng, mutation),
+            learner=self.learner.spawn(rng, mutation),
+            beta=child_beta,
+        )
+
+    def clone(self) -> HybridBrain:
+        return HybridBrain(
+            instinct=self.instinct.clone(),
+            learner=self.learner.clone(),
+            beta=self.beta,
+        )
+
+    def mute(self, layer: int, index: int) -> None:
+        n_inst = len(self.instinct.muted)
+        if layer < 0 or layer >= n_inst + len(self.learner.muted):
+            raise ValueError("Invalid hidden layer index")
+        if layer < n_inst:
+            self.instinct.mute(layer, index)
+        else:
+            self.learner.mute(layer - n_inst, index)
+
+    def reward_meal(self, gain: float, rate: float) -> None:
+        if self.learner_kind == "adaptive":
+            self.learner.reward_meal(gain, rate)
+
+    def record_step_reward(self, reward: float) -> None:
+        if self.learner_kind == "predictive":
+            self.learner.record_step_reward(reward)
+
+    def inspect_dict(self, inputs: np.ndarray, device: str = "cpu") -> dict[str, Any]:
+        x = np.asarray(inputs, dtype=np.float32).reshape(1, -1)
+        _, inst_logits, _ = _infer_single(self.instinct, x, device)
+        _, learn_logits, _ = _infer_single(self.learner, x, device)
+        combined = inst_logits[0] + self.beta * learn_logits[0]
+        inst_info = self.instinct.inspect_dict(x[0], device)
+        learn_info = self.learner.inspect_dict(x[0], device)
+        return {
+            "inputs": x[0].tolist(),
+            "layers": [*inst_info["layers"], *learn_info["layers"]],
+            "outputs": np.tanh(combined).tolist(),
+            "muted": [list(m) for m in self.muted],
+            "activation": f"{self.instinct.activation} + {self.learner.activation}",
+            "connections": [],
+            "value": learn_info["value"],
+            "params": self.total_weights,
+            "plastic": self.plastic_weights,
+            "hybrid": {
+                "beta": self.beta,
+                "learner": self.learner_kind,
+                "instinct": inst_info,
+                "learner_net": learn_info,
+            },
+        }
+
+    def to_state(self) -> dict[str, Any]:
+        return {
+            "instinct": self.instinct.to_state(),
+            "learner": self.learner.to_state(),
+            "beta": self.beta,
+        }
+
+    @classmethod
+    def from_state(cls, data: Any, *, inputs: int, cfg: HybridConfig) -> HybridBrain:
+        if not isinstance(data, dict):
+            raise TypeError("Invalid hybrid brain snapshot")
+        beta = _finite_float(data.get("beta", cfg.beta))
+        if beta < 0.0 or beta > 1.0:
+            raise ValueError("Hybrid beta must be between 0 and 1")
+        instinct = MLPBrain.from_state(
+            data.get("instinct"), kind="instinct", inputs=inputs, cfg=cfg.instinct_config
+        )
+        learner = MLPBrain.from_state(
+            data.get("learner"), kind=cfg.learner, inputs=inputs, cfg=cfg.learner_config
+        )
+        return cls(instinct=instinct, learner=learner, beta=beta)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, HybridBrain):
+            return NotImplemented
+        return (
+            self.instinct == other.instinct
+            and self.learner == other.learner
+            and self.beta == other.beta
         )
 
 
@@ -650,14 +839,7 @@ def step_predictive(
     cfg: PredictiveConfig,
     device: str,
 ) -> np.ndarray:
-    """Batched online TD(lambda) actor-critic step for Predictive swimmers.
-
-    1. For swimmers with a pending transition from the previous step, evaluate V(s')
-       under current weights, compute delta = r + gamma * V(s') - V(s), and update
-       plastic policy and critic weights using their eligibility traces.
-    2. Run a forward pass with the updated weights to produce action logits and V(s).
-    3. Compute exact per-swimmer gradients via batched autograd and update traces.
-    """
+    """Batched online TD(lambda) actor-critic step for Predictive swimmers."""
     if not brains:
         return np.empty((0, OUTPUTS), dtype=np.float32)
 
@@ -720,7 +902,6 @@ def step_predictive(
             -VALUE_CLIP, VALUE_CLIP
         )
 
-        # Write updated weights back to in-memory brain objects.
         for l_idx, w_t in enumerate(weights):
             w_np = w_t.cpu().numpy()
             for i in prev_indices:
@@ -741,7 +922,7 @@ def step_predictive(
     _, logits, val = _run_net(x, weights, masks, value_w, cfg.activation)
     assert val is not None
 
-    # 3. Compute exact per-swimmer policy and value gradients in one batched pass each.
+    # 3. Exact per-swimmer policy and value gradients in one batched pass each.
     surrogate = (logits * (noise_t / NOISE)).sum()
     ga = torch.autograd.grad(surrogate, actor_params, retain_graph=True)
     gc = torch.autograd.grad(val.sum(), critic_params)
@@ -765,6 +946,36 @@ def step_predictive(
         brain.last_value = v_now
 
     return logits.detach().cpu().numpy()
+
+
+def step_hybrid(
+    brains: list[HybridBrain],
+    inputs: np.ndarray,
+    noise: np.ndarray,
+    cfg: HybridConfig,
+    device: str,
+) -> np.ndarray:
+    """Batched forward pass and exact chain-rule update for dual-pathway Hybrid swimmers."""
+    if not brains:
+        return np.empty((0, OUTPUTS), dtype=np.float32)
+    inst_logits = forward_instinct(
+        [b.instinct for b in brains], inputs, cfg.instinct_config, device
+    )
+    betas = np.array([b.beta for b in brains], dtype=np.float32)[:, None]
+    # d(mu_inst + beta * mu_learn) / d(theta_learn) = beta * d(mu_learn) / d(theta_learn)
+    scaled_noise = noise * betas
+    learner_cfg = cfg.learner_config
+    if cfg.learner == "adaptive":
+        assert isinstance(learner_cfg, AdaptiveConfig)
+        learn_logits = step_adaptive(
+            [b.learner for b in brains], inputs, scaled_noise, learner_cfg, device
+        )
+    else:
+        assert isinstance(learner_cfg, PredictiveConfig)
+        learn_logits = step_predictive(
+            [b.learner for b in brains], inputs, scaled_noise, learner_cfg, device
+        )
+    return inst_logits + betas * learn_logits
 
 
 # ---------------------------------------------------------------------------
@@ -803,7 +1014,10 @@ class CustomBrain(ABC):
         """Override to vectorize inference across swimmers of this custom type."""
         if not brains:
             return np.empty((0, OUTPUTS), dtype=np.float32)
-        rows = [np.asarray(b.decide(inputs[i], device=device), dtype=np.float32) for i, b in enumerate(brains)]
+        rows = [
+            np.asarray(b.decide(inputs[i], device=device), dtype=np.float32)
+            for i, b in enumerate(brains)
+        ]
         out = np.stack(rows, axis=0)
         if out.shape != (len(brains), OUTPUTS) or not np.isfinite(out).all():
             raise ValueError(f"{cls.__name__}.decide must return 3 finite floats")
@@ -937,4 +1151,4 @@ def load_plugin(path: str | Path) -> list[str]:
     return sorted(set(BRAIN_REGISTRY) - before)
 
 
-Brain = MLPBrain | CustomBrain
+Brain = MLPBrain | HybridBrain | CustomBrain

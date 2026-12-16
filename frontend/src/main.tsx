@@ -5,6 +5,7 @@ import {
   ChartNoAxesCombined,
   ChevronDown,
   CircleHelp,
+  Cpu,
   Download,
   Eye,
   EyeOff,
@@ -44,14 +45,8 @@ import {
   ConditionsForm,
   conditionCount,
 } from "./Habitat";
-import {
-  GuideButton,
-  ParameterGuide,
-  Slider,
-  inputCount,
-  type Key,
-} from "./Parameters";
-import { BrainDesigner, type BrainDraft } from "./Brains";
+import { GuideButton, ParameterGuide, Slider, type Key } from "./Parameters";
+import { BrainStudio } from "./BrainStudio";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
@@ -111,17 +106,19 @@ function Controls({
       <button
         className="start-counts"
         onClick={onBrains}
-        title="Configure starting counts and brain designs"
+        title="Open Brain Designer to edit architectures and starting counts"
       >
-        Brains &amp; starting counts
+        Brain Designer
         <b>
+          <span className="hybrid">{f.settings.hybrid.count}</span>
+          {" · "}
           <span className="predictive">{f.settings.predictive.count}</span>
-          {" + "}
+          {" · "}
           <span className="adaptive">{f.settings.adaptive.count}</span>
-          {" + "}
+          {" · "}
           <span className="instinct">{f.settings.instinct.count}</span>
           {customKeys.length > 0 &&
-            " + " +
+            " · +" +
               customKeys.reduce((s, k) => s + f.settings.custom[k].count, 0)}
         </b>
       </button>
@@ -319,12 +316,16 @@ function Pond({
       {!f.swimmers.length && !placing && (
         <button
           className="hud prompt"
-          onClick={() => send("add", { kind: "predictive" })}
+          onClick={() => send("add", { kind: "hybrid" })}
         >
-          Add a predictive swimmer <Plus />
+          Add a hybrid swimmer <Plus />
         </button>
       )}
       <div className="hud legend pondKey">
+        <span>
+          <i className="hybrid" />
+          Hybrid
+        </span>
         <span>
           <i className="predictive" />
           Predictive
@@ -339,7 +340,11 @@ function Pond({
         </span>
         {customKeys.map((k) => (
           <span key={k}>
-            <i style={{ color: "#" + kindColor(k).pond.toString(16).padStart(6, "0") }} />
+            <i
+              style={{
+                color: "#" + kindColor(k).pond.toString(16).padStart(6, "0"),
+              }}
+            />
             {k}
           </span>
         ))}
@@ -540,18 +545,16 @@ function Analytics({ frame: f }: { frame: Frame }) {
   );
 }
 
-type SetupTab = "habitat" | "brains" | "conditions";
-
-function ResetForm({
+function HabitatSetupForm({
   frame,
   close,
   initialTab,
 }: {
   frame: Frame;
   close: () => void;
-  initialTab: SetupTab;
+  initialTab: "habitat" | "conditions";
 }) {
-  const [tab, setTab] = useState<SetupTab>(initialTab);
+  const [tab, setTab] = useState<"habitat" | "conditions">(initialTab);
   const [env, setEnv] = useState<Environment>(frame.settings.environment);
   const { poison_rate, food_speed, phase_steps, memory, evolve_sensors } =
     frame.settings;
@@ -562,30 +565,11 @@ function ResetForm({
     memory,
     evolve_sensors,
   });
-  const [draft, setDraft] = useState<BrainDraft>(() => ({
-    instinct: { ...frame.settings.instinct, hidden: [...frame.settings.instinct.hidden] },
-    adaptive: { ...frame.settings.adaptive, hidden: [...frame.settings.adaptive.hidden] },
-    predictive: { ...frame.settings.predictive, hidden: [...frame.settings.predictive.hidden] },
-    custom: structuredClone(frame.settings.custom),
-  }));
-
-  const total =
-    draft.instinct.count +
-    draft.adaptive.count +
-    draft.predictive.count +
-    Object.values(draft.custom).reduce((s, c) => s + c.count, 0);
-  const overLimit = total > frame.capacity;
-  const previewInputs = inputCount({
-    ...frame.settings,
-    ...conditions,
-    environment: env,
-  });
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (overLimit) return;
         const data = new FormData(event.currentTarget);
         send("reset", {
           changes: {
@@ -597,25 +581,14 @@ function ResetForm({
             season_steps: Number(
               data.get("season_steps") ?? frame.settings.season_steps,
             ),
-            instinct: draft.instinct,
-            adaptive: draft.adaptive,
-            predictive: draft.predictive,
-            custom: draft.custom,
             seed: Number(data.get("seed")),
           },
         });
         close();
       }}
     >
-      <h2>Reset experiment</h2>
+      <h2>World &amp; conditions</h2>
       <div className="setup-tabs">
-        <button
-          type="button"
-          aria-pressed={tab === "brains"}
-          onClick={() => setTab("brains")}
-        >
-          Brains &amp; population · {total}
-        </button>
         <button
           type="button"
           aria-pressed={tab === "habitat"}
@@ -630,14 +603,6 @@ function ResetForm({
         >
           Conditions · {conditionCount(conditions)}
         </button>
-      </div>
-      <div hidden={tab !== "brains"} onInvalidCapture={() => setTab("brains")}>
-        <BrainDesigner
-          frame={frame}
-          inputs={previewInputs}
-          draft={draft}
-          onChange={setDraft}
-        />
       </div>
       <div hidden={tab !== "habitat"} onInvalidCapture={() => setTab("habitat")}>
         <HabitatPicker frame={frame} env={env} onEnv={setEnv} />
@@ -664,9 +629,7 @@ function ResetForm({
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <button className="primary" disabled={overLimit}>
-          Reset pond
-        </button>
+        <button className="primary">Reset pond</button>
       </div>
     </form>
   );
@@ -687,8 +650,6 @@ function Header({
   useEffect(() => {
     if (modal) dialog.current?.showModal();
   }, [modal]);
-  const isSetup =
-    modal === "habitat" || modal === "brains" || modal === "conditions";
   return (
     <header>
       <div className="brand">
@@ -696,7 +657,7 @@ function Header({
         EvoLab
       </div>
       <div className="transport">
-        <button title="Reset experiment" onClick={() => setModal("brains")}>
+        <button title="World & seed reset" onClick={() => setModal("habitat")}>
           <RotateCcw />
         </button>
         <button
@@ -720,6 +681,14 @@ function Header({
             </button>
           ))}
         </div>
+        <button
+          className="designer-btn"
+          title="Open Brain Designer studio"
+          onClick={() => setModal("brains")}
+        >
+          <Cpu />
+          <span>Brain Designer</span>
+        </button>
       </div>
       <div className="clock">
         <span className={f.paused ? "held" : "live"}>
@@ -753,16 +722,22 @@ function Header({
             if (!chosen) return;
             e.target.value = "";
             try {
-              if (chosen.size > 32_000_000) throw Error();
+              if (chosen.size > 64_000_000) throw Error();
               send("load", { snapshot: JSON.parse(await chosen.text()) });
             } catch {
-              update({ error: "Choose an EvoLab JSON snapshot under 32 MB." });
+              update({ error: "Choose an EvoLab JSON snapshot under 64 MB." });
             }
           }}
         />
       </div>
       <dialog
-        className={isSetup ? "setup" : ""}
+        className={
+          modal === "brains"
+            ? "brain-studio"
+            : modal === "habitat" || modal === "conditions"
+              ? "setup"
+              : ""
+        }
         ref={dialog}
         onClose={() => setModal(null)}
       >
@@ -773,8 +748,10 @@ function Header({
         >
           <X />
         </button>
-        {isSetup ? (
-          <ResetForm
+        {modal === "brains" ? (
+          <BrainStudio frame={f} close={() => dialog.current?.close()} />
+        ) : modal === "habitat" || modal === "conditions" ? (
+          <HabitatSetupForm
             frame={f}
             initialTab={modal}
             close={() => dialog.current?.close()}
@@ -783,26 +760,22 @@ function Header({
           <>
             <h2>{habitats[f.settings.environment][0]}</h2>
             <p>
-              {habitats[f.settings.environment][1]} Click the habitat name to
-              change worlds, or Brains &amp; starting counts to edit network
-              designs.
+              {habitats[f.settings.environment][1]} Click{" "}
+              <strong>Brain Designer</strong> in the top bar to design networks
+              (up to 4 hidden layers × 128 units) and starting populations.
             </p>
             <p>
-              Three built-in types compete: <strong>Instinct</strong> keeps
-              fixed weights during life; <strong>Adaptive</strong> updates
-              weights after each meal using eligibility traces;{" "}
+              Four built-in types compete: <strong>Instinct</strong> keeps fixed
+              weights; <strong>Adaptive</strong> updates on meals via REINFORCE;{" "}
               <strong>Predictive</strong> runs online TD(λ) actor-critic every
-              step using net energy change as its reward.
+              step; <strong>Hybrid</strong> pairs a fixed Instinct pathway with
+              an Adaptive or Predictive pathway via μ = μ_inst + β·μ_learn where
+              β mutates at birth.
             </p>
             <p>
-              Each type can have 0 to 3 hidden layers (1 to 64 units each), tanh
-              or ReLU activations, and output-only or all-layer plasticity. All
-              types pass mutated birth weights to offspring.
-            </p>
-            <p>
-              Pause and select a creature to inspect its active connections,
-              mute any hidden neuron, place food, and read the exact governing
-              equations with live values in the Inspector.
+              All neural inference and PyTorch autograd backprop run in Python.
+              Pause and select any creature to mute hidden neurons in any
+              pathway and inspect its exact governing equations and live terms.
             </p>
             <p>
               Each step costs living + movement × speed² + thinking × enabled

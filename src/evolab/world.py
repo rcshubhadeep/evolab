@@ -13,18 +13,23 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_seriali
 from .brains import (
     BRAIN_REGISTRY,
     BUILTIN_KINDS,
+    MAX_LAYERS,
+    MAX_UNITS,
     NOISE,
     OUTPUTS,
     AdaptiveConfig,
     Brain,
     CustomBrain,
     CustomConfig,
+    HybridBrain,
+    HybridConfig,
     InstinctConfig,
     MLPBrain,
     PredictiveConfig,
     forward_instinct,
     init_policy_layers,
     step_adaptive,
+    step_hybrid,
     step_predictive,
 )
 from .habitats import (
@@ -45,6 +50,7 @@ from .habitats import (
 )
 
 POISON_LOSS = 18
+SINGLE_KINDS = ("instinct", "adaptive", "predictive")
 CONDITIONS = json.loads(files("evolab").joinpath("conditions.json").read_text(encoding="utf-8"))
 PARAMETERS = json.loads(files("evolab").joinpath("parameters.json").read_text(encoding="utf-8"))
 BRAIN_GUIDES = json.loads(files("evolab").joinpath("brains.json").read_text(encoding="utf-8"))
@@ -61,6 +67,7 @@ RESERVED_NAMES = {
     "poison_meals",
     "mean_sight",
     "mean_spread",
+    "mean_beta",
     "food",
 }
 
@@ -113,6 +120,7 @@ class Settings(Model):
     instinct: InstinctConfig = Field(default_factory=InstinctConfig)
     adaptive: AdaptiveConfig = Field(default_factory=AdaptiveConfig)
     predictive: PredictiveConfig = Field(default_factory=PredictiveConfig)
+    hybrid: HybridConfig = Field(default_factory=HybridConfig)
     custom: dict[str, CustomConfig] = Field(default_factory=dict)
     food: int = Field(default=115, ge=0, le=300)
     regen: float = Field(default=3, ge=0, le=20)
@@ -149,6 +157,7 @@ class Settings(Model):
             ("instinct", InstinctConfig),
             ("adaptive", AdaptiveConfig),
             ("predictive", PredictiveConfig),
+            ("hybrid", HybridConfig),
         ):
             for field_name in model_cls.model_fields:
                 keys.append(f"{kind}.{field_name}")
@@ -158,7 +167,9 @@ class Settings(Model):
         """Describe live sliders, experiment conditions and per-type brain settings."""
         valid = set(self.explain_keys())
         if name is not None and name not in valid:
-            raise ValueError(f"Unknown parameter {name!r}. Choose from {', '.join(self.explain_keys())}.")
+            raise ValueError(
+                f"Unknown parameter {name!r}. Choose from {', '.join(self.explain_keys())}."
+            )
         controls = PARAMETERS | CONDITIONS
         fields = self.model_json_schema()["properties"]
         sections: list[str] = []
@@ -189,7 +200,7 @@ class Settings(Model):
             value = getattr(cfg, field_name)
             if isinstance(value, list):
                 setting = str(value)
-                limits = "0 to 3 layers of 1 to 64 units, set at reset"
+                limits = f"0 to {MAX_LAYERS} layers of 1 to {MAX_UNITS} units, set at reset"
             elif isinstance(value, str):
                 options = " or ".join(field.get("enum", ()))
                 setting = value
@@ -230,6 +241,7 @@ class Settings(Model):
             self.instinct.count
             + self.adaptive.count
             + self.predictive.count
+            + self.hybrid.count
             + sum(c.count for c in self.custom.values())
         )
         if total > CAP:
@@ -267,7 +279,7 @@ class Swimmer(BaseModel):
 
     @field_serializer("brain")
     def serialize_brain(self, brain: Brain) -> dict[str, Any]:
-        if isinstance(brain, MLPBrain):
+        if isinstance(brain, (MLPBrain, HybridBrain)):
             return brain.to_state()
         if isinstance(brain, CustomBrain):
             return {"custom": True, "state": brain.to_state()}
@@ -303,7 +315,7 @@ class State(Model):
         registry = dict(BRAIN_REGISTRY) | dict(extra_brains or {})
 
         for s in self.swimmers:
-            if s.kind in BUILTIN_KINDS:
+            if s.kind in SINGLE_KINDS:
                 cfg = getattr(self.settings, s.kind)
                 if isinstance(s.brain, dict):
                     s.brain = MLPBrain.from_state(
@@ -316,6 +328,21 @@ class State(Model):
                     or s.brain.activation != cfg.activation
                 ):
                     raise ValueError("Invalid swimmer brain for settings")
+            elif s.kind == "hybrid":
+                hcfg = self.settings.hybrid
+                if isinstance(s.brain, dict):
+                    s.brain = HybridBrain.from_state(
+                        s.brain, inputs=self.settings.inputs, cfg=hcfg
+                    )
+                elif not isinstance(s.brain, HybridBrain) or (
+                    s.brain.inputs != self.settings.inputs
+                    or s.brain.learner_kind != hcfg.learner
+                    or s.brain.instinct.hidden != tuple(hcfg.instinct_hidden)
+                    or s.brain.instinct.activation != hcfg.instinct_activation
+                    or s.brain.learner.hidden != tuple(hcfg.learner_hidden)
+                    or s.brain.learner.activation != hcfg.learner_activation
+                ):
+                    raise ValueError("Invalid hybrid brain for settings")
             elif s.kind in self.settings.custom:
                 c_cfg = self.settings.custom[s.kind]
                 brain_name = c_cfg.brain or s.kind
@@ -356,9 +383,7 @@ class World:
     ):
         settings = settings or Settings()
         if each is not None:
-            settings = settings.merge(
-                {kind: {"count": each} for kind in BUILTIN_KINDS}
-            )
+            settings = settings.merge({kind: {"count": each} for kind in BUILTIN_KINDS})
         self.brains: dict[str, type[CustomBrain]] = dict(BRAIN_REGISTRY) | dict(brains or {})
         for cname, c_cfg in settings.custom.items():
             brain_name = c_cfg.brain or cname
@@ -372,10 +397,10 @@ class World:
 
     def _populate_initial(self):
         settings = self.state.settings
-        # Group built-in types by (hidden, activation) so identically shaped species
-        # start from matched initial policy weights.
+        # Group single-pathway built-in types by (hidden, activation) so identically
+        # shaped species start from matched initial policy weights.
         groups: dict[tuple[tuple[int, ...], str], list[tuple[str, Any]]] = {}
-        for kind in BUILTIN_KINDS:
+        for kind in SINGLE_KINDS:
             cfg = getattr(settings, kind)
             groups.setdefault(cfg.signature, []).append((kind, cfg))
         for members in groups.values():
@@ -391,6 +416,8 @@ class World:
                         self.rng, kind, settings.inputs, cfg, base_layers=base_layers
                     )
                     self.add(kind, brain)
+        for _ in range(settings.hybrid.count):
+            self.add("hybrid")
         for cname, c_cfg in settings.custom.items():
             for _ in range(c_cfg.count):
                 self.add(cname)
@@ -499,8 +526,10 @@ class World:
 
     def _create_brain(self, kind: str) -> Brain:
         cfg = self.state.settings
-        if kind in BUILTIN_KINDS:
+        if kind in SINGLE_KINDS:
             return MLPBrain.create(self.rng, kind, cfg.inputs, getattr(cfg, kind))  # type: ignore[arg-type]
+        if kind == "hybrid":
+            return HybridBrain.create(self.rng, cfg.inputs, cfg.hybrid)
         if kind in cfg.custom:
             c_cfg = cfg.custom[kind]
             brain_name = c_cfg.brain or kind
@@ -569,7 +598,6 @@ class World:
         rocks = self.rocks
         if rocks:
             banks = reef_signals(pos, headings, delta, dist, rocks, ranges, bearings)
-        # Three overlapping directional fields plus omnidirectional social proximity.
         strength = np.maximum(0, 1 - dist / ranges[:, None])
         fields = [strength * np.maximum(0, np.cos(angle - a[:, None])) for a in bearings.T]
 
@@ -598,7 +626,6 @@ class World:
         return np.column_stack(sensors)
 
     def update_memory(self, inputs):
-        # A short history of food intensity in body coordinates, without value or velocity.
         cfg = self.state.settings
         peak = inputs[:, :3]
         if cfg.environment != "pond":
@@ -612,7 +639,7 @@ class World:
         """Read-only network inspection (consumes no randomness)."""
         index = self.state.swimmers.index(swimmer)
         inputs = self.observe()[index]
-        if isinstance(swimmer.brain, MLPBrain):
+        if isinstance(swimmer.brain, (MLPBrain, HybridBrain)):
             return swimmer.brain.inspect_dict(inputs, self.device)
         return swimmer.brain.inspect(inputs, device=self.device)
 
@@ -706,6 +733,9 @@ class World:
                 "value": f"{costs['upkeep']:.4f} ({brain.plastic_weights} weights)",
             }
 
+        if isinstance(brain, HybridBrain):
+            return self._hybrid_equations(swimmer, brain, info, energy_section, shared_terms)
+
         if not isinstance(brain, MLPBrain):
             swimmer_info = swimmer.model_dump(exclude={"brain"})
             settings_info = cfg.model_dump() | {"inputs": cfg.inputs}
@@ -723,12 +753,13 @@ class World:
                     "value": info.get("value"),
                     "reward": None,
                     "td_error": None,
+                    "beta": None,
                 },
                 "sections": sections,
                 "terms": terms,
             }
 
-        # Built-in MLPBrain equations
+        # Built-in single-pathway MLPBrain equations
         decision_lines: list[str] = []
         terms: dict[str, dict[str, str]] = {
             "x": {
@@ -764,7 +795,9 @@ class World:
             w_sym = f"W_{idx}"
             b_sym = f"b_{idx}"
             m_sym = f"m_{idx}"
-            decision_lines.append(f"{h_sym} = {brain.activation}({w_sym} {prev_sym} + {b_sym}) ⊙ {m_sym}")
+            decision_lines.append(
+                f"{h_sym} = {brain.activation}({w_sym} {prev_sym} + {b_sym}) ⊙ {m_sym}"
+            )
             muted_count = brain.muted[idx - 1].count(True)
             terms[h_sym] = {
                 "name": f"Hidden layer {idx}",
@@ -826,7 +859,6 @@ class World:
 
         terms.update(shared_terms)
 
-        # Learning section
         if brain.kind == "instinct":
             learning_section = {
                 "title": "Learning",
@@ -884,7 +916,11 @@ class World:
                 terms["g_meal"]["value"] = f"{brain.last_reward:+.1f} (last meal)"
         else:
             pcfg = cfg.predictive
-            scope = "output and value heads" if pcfg.plastic == "output" else "all policy and critic layers"
+            scope = (
+                "output and value heads"
+                if pcfg.plastic == "output"
+                else "all policy and critic layers"
+            )
             learning_section = {
                 "title": "Learning (online TD(λ) actor-critic)",
                 "lines": [
@@ -961,11 +997,211 @@ class World:
                 "value": info["value"],
                 "reward": brain.last_reward,
                 "td_error": brain.last_td,
+                "beta": None,
             },
             "sections": [
                 {"title": "Decision", "lines": decision_lines},
                 energy_section,
                 learning_section,
+            ],
+            "terms": terms,
+        }
+
+    def _hybrid_equations(
+        self,
+        swimmer: Swimmer,
+        brain: HybridBrain,
+        info: dict[str, Any],
+        energy_section: dict[str, Any],
+        shared_terms: dict[str, dict[str, str]],
+    ) -> dict[str, Any]:
+        cfg = self.state.settings
+        hcfg = cfg.hybrid
+        inst = brain.instinct
+        lrn = brain.learner
+        inst_shape = f"[{', '.join(map(str, inst.hidden))}] {inst.activation}" if inst.hidden else "linear"
+        lrn_shape = f"[{', '.join(map(str, lrn.hidden))}] {lrn.activation}" if lrn.hidden else "linear"
+
+        decision_lines = [
+            f"μ_inst = f_inst(x)  ({inst_shape}, fixed)",
+            f"μ_learn = f_learn(x)  ({lrn_shape}, {brain.learner_kind})",
+            "μ = μ_inst + β μ_learn",
+            "a = tanh(μ + σ ε)",
+        ]
+        terms: dict[str, dict[str, str]] = {
+            "x": {
+                "name": "Sensor vector",
+                "meaning": "Directional food, rival, energy, speed and habitat inputs",
+                "value": f"{brain.inputs} sensors",
+            },
+            "μ_inst": {
+                "name": "Instinct logits",
+                "meaning": "Reflexive steering, thrust and eat output from the fixed Instinct pathway",
+                "value": f"{inst.total_weights} fixed weights",
+            },
+            "μ_learn": {
+                "name": "Learner logits",
+                "meaning": f"Plastic residual output from the {brain.learner_kind} pathway",
+                "value": f"{lrn.plastic_weights} plastic weights",
+            },
+            "β": {
+                "name": "Learner blend",
+                "meaning": "Heritable mixing weight (0 to 1) scaling the learner pathway; mutates at birth",
+                "value": f"{brain.beta:.3f}",
+            },
+            "μ": {
+                "name": "Combined logits",
+                "meaning": "Sum of Instinct reflexes plus β-scaled learner adjustments",
+                "value": ", ".join(f"{o:+.2f}" for o in info["outputs"]) + " (post-tanh)",
+            },
+            "a": {
+                "name": "Action",
+                "meaning": "Squashed turn, thrust and eat command applied to the body",
+                "value": f"turn {info['outputs'][0]:+.2f}, thrust {info['outputs'][1]:+.2f}, eat {info['outputs'][2]:+.2f}",
+            },
+            "σ": {
+                "name": "Exploration scale",
+                "meaning": "Standard deviation of Gaussian exploration noise",
+                "value": f"{NOISE:g}",
+            },
+            "ε": {
+                "name": "Exploration noise",
+                "meaning": "Fresh standard-normal random draw N(0, 1) per output each step",
+                "value": "N(0, 1)",
+            },
+        }
+        if brain.learner_kind == "predictive":
+            decision_lines.append("V(s) = w_V · h_L + b_V")
+            terms["V(s)"] = {
+                "name": "State value",
+                "meaning": "Critic prediction of future discounted energy from the learner pathway",
+                "value": (
+                    f"{lrn.last_v:+.3f}"
+                    if lrn.last_td is not None and lrn.last_v is not None
+                    else f"{(info['value'] or 0.0):+.3f}"
+                ),
+            }
+
+        terms.update(shared_terms)
+        terms["θ_inst"] = {
+            "name": "Instinct weights",
+            "meaning": "Fixed during life (zero plasticity upkeep); mutated independently at birth",
+            "value": f"{inst.total_weights} fixed",
+        }
+        terms["θ_learn"] = {
+            "name": "Learner weights",
+            "meaning": f"Plastic weights in the {brain.learner_kind} pathway ({hcfg.plastic})",
+            "value": f"{lrn.plastic_weights} plastic",
+        }
+        terms["m"] = {
+            "name": "Mutation scale",
+            "meaning": "Standard deviation of Gaussian birth mutation applied to weights and β",
+            "value": f"{cfg.mutation:g}",
+        }
+
+        if brain.learner_kind == "adaptive":
+            learning_lines = [
+                "Δθ_inst = 0  (fixed during life)",
+                "z ← λ z + β ∇ log π_learn(a | s)",
+                "θ_learn ← clip(θ_learn + α (g_meal / 25) z, −3, 3)  (on meal, z ← 0)",
+                "β_child = clip(β + N(0, m), 0, 1)",
+            ]
+            terms["z"] = {
+                "name": "Eligibility trace",
+                "meaning": "Fading β-scaled score trace for the Adaptive branch",
+                "value": f"decay {hcfg.trace_decay:g}",
+            }
+            terms["λ"] = {
+                "name": "Trace decay",
+                "meaning": "Fraction of trace retained per step",
+                "value": f"{hcfg.trace_decay:g}",
+            }
+            terms["α"] = {
+                "name": "Learning rate",
+                "meaning": "Step size applied to the Adaptive branch on meals",
+                "value": f"{hcfg.rate:g}",
+            }
+            if lrn.last_reward is not None:
+                terms["g_meal"]["value"] = f"{lrn.last_reward:+.1f} (last meal)"
+            learn_title = "Learning (Instinct + Adaptive REINFORCE)"
+        else:
+            has_td = lrn.last_td is not None
+            if has_td and lrn.last_reward is not None:
+                terms["r"]["value"] = f"{lrn.last_reward:+.4f} (last step)"
+            learning_lines = [
+                "Δθ_inst = 0  (fixed during life)",
+                "δ = r + γ V(s') − V(s)",
+                "θ_learn ← clip(θ_learn + α_π δ z_π, −3, 3)",
+                "w ← clip(w + α_V δ z_V, −25, 25)",
+                "z_π ← γ λ z_π + β ∇ log π_learn(a | s)",
+                "z_V ← γ λ z_V + ∇_w V(s)",
+                "β_child = clip(β + N(0, m), 0, 1)",
+            ]
+            terms["δ"] = {
+                "name": "TD surprise",
+                "meaning": "Transition surprise r + γ V(s') − V(s) driving actor & critic updates",
+                "value": f"{lrn.last_td:+.4f}" if has_td and lrn.last_td is not None else "pending",
+            }
+            terms["V(s')"] = {
+                "name": "Next-state value",
+                "meaning": "Critic estimate for the next observation s'",
+                "value": f"{lrn.last_v_next:+.3f}" if has_td and lrn.last_v_next is not None else "pending",
+            }
+            terms["γ"] = {
+                "name": "Discount factor",
+                "meaning": "Weight given to future energy one step ahead",
+                "value": f"{hcfg.discount:g}",
+            }
+            terms["λ"] = {
+                "name": "Trace decay",
+                "meaning": "Eligibility trace persistence across recent steps",
+                "value": f"{hcfg.trace_decay:g}",
+            }
+            terms["α_π"] = {
+                "name": "Actor rate",
+                "meaning": "Policy step size for the Predictive branch",
+                "value": f"{hcfg.actor_rate:g}",
+            }
+            terms["α_V"] = {
+                "name": "Critic rate",
+                "meaning": "Value step size for the Predictive branch",
+                "value": f"{hcfg.critic_rate:g}",
+            }
+            terms["w"] = {
+                "name": "Critic weights",
+                "meaning": "Value head (plus shared learner hidden layers when plastic is all)",
+                "value": f"{lrn.value.size if lrn.value is not None else 0} head weights",
+            }
+            terms["z_π"] = {
+                "name": "Actor trace",
+                "meaning": "Decaying β-scaled policy score trace",
+                "value": f"γλ = {hcfg.discount * hcfg.trace_decay:.3f}",
+            }
+            terms["z_V"] = {
+                "name": "Critic trace",
+                "meaning": "Decaying value gradient trace",
+                "value": f"γλ = {hcfg.discount * hcfg.trace_decay:.3f}",
+            }
+            learn_title = "Learning (Instinct + Predictive TD(λ))"
+
+        arch = f"Instinct {inst_shape} + {brain.learner_kind.title()} {lrn_shape} (β={brain.beta:.2f})"
+        return {
+            "summary": {
+                "id": swimmer.id,
+                "kind": swimmer.kind,
+                "architecture": arch,
+                "params": brain.total_weights,
+                "plastic": brain.plastic_weights,
+                "value": info["value"],
+                "reward": lrn.last_reward,
+                "td_error": lrn.last_td,
+                "beta": brain.beta,
+                "learner": brain.learner_kind,
+            },
+            "sections": [
+                {"title": "Decision (dual pathway)", "lines": decision_lines},
+                energy_section,
+                {"title": learn_title, "lines": learning_lines},
             ],
             "terms": terms,
         }
@@ -1037,23 +1273,19 @@ class World:
         if cfg.environment == "tidal" or cfg.food_speed:
             self.move_food()
         values = self.food_values
-        # At a phase boundary the next observation shows the next meal's values.
         if cfg.environment == "seasonal":
             state.season_age += 1
             if state.season_age >= cfg.season_steps:
                 self.change_season()
-        # Regeneration is measured per 20 steps (one second at normal speed).
         missing = cfg.food - len(state.food)
         if missing and self.rng.random() < cfg.regen / 20:
             self.refill(1)
         swimmers = state.swimmers
-        # The displayed day/night phase applies to this decision.
         inputs = self.observe()
         state.tick += 1
         if not swimmers:
             return
 
-        # Draw exploration noise once in swimmer order so grouping never alters RNG streams.
         noise = self.rng.standard_normal((len(swimmers), OUTPUTS)).astype(np.float32)
         logits = np.empty((len(swimmers), OUTPUTS), dtype=np.float32)
 
@@ -1073,6 +1305,10 @@ class World:
             elif kind == "predictive":
                 logits[idx] = step_predictive(
                     group_brains, inputs[idx], noise[idx], cfg.predictive, self.device
+                )
+            elif kind == "hybrid":
+                logits[idx] = step_hybrid(
+                    group_brains, inputs[idx], noise[idx], cfg.hybrid, self.device
                 )
             else:
                 for i in indices:
@@ -1104,7 +1340,6 @@ class World:
                 np.array([f.pos for f in state.food]), np.array([s.pos for s in swimmers])
             )
             distances = np.sum(delta**2, axis=-1)
-            # Random priority avoids giving older IDs first claim to shared meals.
             consumed = set()
             contenders = np.flatnonzero((distances.min(axis=1) < 15**2) & (actions[:, 2] > 0))
             for i in self.rng.permutation(contenders):
@@ -1129,13 +1364,17 @@ class World:
                 meal_gains[i] = gain
                 if s.kind == "adaptive":
                     s.brain.reward_meal(gain, cfg.adaptive.rate)
+                elif s.kind == "hybrid" and cfg.hybrid.learner == "adaptive":
+                    s.brain.reward_meal(gain, cfg.hybrid.rate)
             for target in sorted(consumed, reverse=True):
                 state.food.pop(target)
 
         for i, s in enumerate(swimmers):
             gain_val = meal_gains[i] or 0.0
             step_reward = gain_val - step_costs[i]
-            if s.kind == "predictive":
+            if s.kind == "predictive" or (
+                s.kind == "hybrid" and cfg.hybrid.learner == "predictive"
+            ):
                 s.brain.record_step_reward(step_reward)
             elif s.kind not in BUILTIN_KINDS:
                 s.brain.learn(
@@ -1166,8 +1405,11 @@ class World:
         counts: dict[str, int] = {k: 0 for k in BUILTIN_KINDS}
         for cname in state.settings.custom:
             counts[cname] = 0
+        betas: list[float] = []
         for s in state.swimmers:
             counts[s.kind] = counts.get(s.kind, 0) + 1
+            if isinstance(s.brain, HybridBrain):
+                betas.append(s.brain.beta)
         return {
             "tick": state.tick,
             **counts,
@@ -1179,5 +1421,6 @@ class World:
             "poison_meals": state.poison_meals,
             "mean_sight": round(sum(s.sight for s in state.swimmers) / max(1, n), 2),
             "mean_spread": round(sum(s.spread for s in state.swimmers) / max(1, n), 2),
+            "mean_beta": round(sum(betas) / len(betas), 3) if betas else 0.0,
             "food": len(state.food),
         }
