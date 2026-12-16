@@ -2,6 +2,16 @@ import { create } from "zustand";
 
 export type Point = [number, number];
 export type Kind = "instinct" | "adaptive";
+export type Environment = "pond" | "archipelago" | "seasonal" | "tidal";
+export type FoodKind = "algae" | "spores" | "poison";
+export type Conditions = {
+  poison_rate: number;
+  food_speed: number;
+  phase_steps: number;
+  memory: boolean;
+  evolve_sensors: boolean;
+};
+export type Rock = [number, number, number];
 export type Swimmer = {
   id: number;
   kind: Kind;
@@ -12,6 +22,11 @@ export type Swimmer = {
   generation: number;
   age: number;
   meals: number;
+  spore_meals: number;
+  poison_meals: number;
+  last_poison: number;
+  sight: number;
+  spread: number;
   offspring: number;
   last_meal: number;
 };
@@ -29,6 +44,10 @@ export type Metric = Record<
   | "instinct"
   | "adaptive"
   | "meals"
+  | "spore_meals"
+  | "poison_meals"
+  | "mean_sight"
+  | "mean_spread"
   | "births"
   | "deaths"
   | "food",
@@ -39,25 +58,51 @@ export type Frame = {
   speed: number;
   paused: boolean;
   revision: number;
-  settings: Record<string, number>;
+  settings: Conditions & { environment: Environment } & Record<
+      | "initial_adaptive"
+      | "initial_instinct"
+      | "seed"
+      | "rock_count"
+      | "season_steps"
+      | "current_speed"
+      | "nutrition"
+      | "spore_energy"
+      | "food"
+      | "regen"
+      | "living"
+      | "movement"
+      | "thinking"
+      | "learning"
+      | "mutation",
+      number
+    >;
   width: number;
   height: number;
   sight: number;
+  night: boolean;
+  intervention?: "mute" | "place" | "step";
+  food_headings: number[];
   capacity: number;
   swimmers: Swimmer[];
   food: Point[];
+  food_types: FoodKind[];
+  food_values: Record<FoodKind, number>;
+  rocks: Rock[];
+  season: number;
+  remaining: number;
   selected: number | null;
   brain: Brain | null;
   metrics: Metric;
 };
 type Store = {
   frame?: Frame;
+  comparison?: { outputs: number[]; label: string };
   history: Metric[];
   error: string;
   offline: boolean;
   trails: boolean;
   senses: boolean;
-  placing: boolean;
+  placing: FoodKind | false;
   zoom: number;
   follow: boolean;
 };
@@ -102,6 +147,14 @@ export function connect() {
       return;
     }
     const frame: Frame = data;
+    if (frame.night === undefined) {
+      socket.close();
+      update({
+        error:
+          "This server uses an older engine. Restart EvoLab or open the updated server.",
+      });
+      return;
+    }
     const prev = useLab.getState();
     let history = prev.history;
     if (prev.frame?.revision !== frame.revision) {
@@ -113,7 +166,28 @@ export function connect() {
     } else if (frame.tick === history.at(-1)!.tick) {
       history = history.slice(0, -1).concat(frame.metrics);
     }
-    update({ frame, history });
+    const old = prev.frame;
+    let comparison;
+    if (
+      frame.paused &&
+      old?.paused &&
+      old.brain &&
+      old.selected === frame.selected &&
+      frame.intervention
+    ) {
+      const index =
+        frame.brain?.muted.findIndex((m, i) => m !== old.brain!.muted[i]) ?? -1;
+      const label =
+        frame.intervention === "place"
+          ? old.food.length === old.settings.food
+            ? "Oldest food replaced"
+            : "Food placed"
+          : frame.intervention === "mute"
+            ? `Neuron ${index + 1} ${frame.brain?.muted[index] ? "muted" : "enabled"}`
+            : "One step later";
+      comparison = { outputs: old.brain.outputs, label };
+    }
+    update({ frame, history, comparison });
   };
 }
 export function send(op: string, values: Record<string, unknown> = {}) {

@@ -1,4 +1,4 @@
-"""Batched independent 6 → 8 → 3 policies. The simulator owns all randomness."""
+"""Batched independent policies. The simulator owns all randomness."""
 
 from typing import Literal
 
@@ -7,7 +7,7 @@ import torch
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Kind = Literal["instinct", "adaptive"]
-INPUTS, HIDDEN, OUTPUTS = 6, 8, 3
+HIDDEN, OUTPUTS = 8, 3
 NOISE = 0.23
 
 
@@ -25,8 +25,10 @@ class Brain(BaseModel):
     def valid_shapes(self):
         if len(self.muted) != HIDDEN:
             raise ValueError("Invalid neuron mask")
+        if len(self.sensory) not in (7, 10, 13, 16, 19):
+            raise ValueError("Invalid number of sensors")
         for matrix, shape in [
-            (self.sensory, (INPUTS + 1, HIDDEN)),
+            (self.sensory, (len(self.sensory), HIDDEN)),
             (self.inherited, (HIDDEN + 1, OUTPUTS)),
             (self.motor, (HIDDEN + 1, OUTPUTS)),
             (self.trace, (HIDDEN + 1, OUTPUTS)),
@@ -37,14 +39,14 @@ class Brain(BaseModel):
         return self
 
     @classmethod
-    def create(cls, rng: np.random.Generator, parent=None, mutation=0.0):
+    def create(cls, rng: np.random.Generator, parent=None, mutation=0.0, *, inputs=6):
         if parent is None:
-            sensory = rng.normal(0, 0.65, (INPUTS + 1, HIDDEN))
+            sensory = rng.normal(0, 0.65, (inputs + 1, HIDDEN))
             motor = rng.normal(0, 0.45, (HIDDEN + 1, OUTPUTS))
             motor[:, 0] *= 0.42
             motor[-1, 2] += 0.75
         else:
-            sensory = parent.sensory + rng.normal(0, mutation, (INPUTS + 1, HIDDEN))
+            sensory = parent.sensory + rng.normal(0, mutation, (len(parent.sensory), HIDDEN))
             motor = parent.inherited + rng.normal(0, mutation, (HIDDEN + 1, OUTPUTS))
         return cls(
             sensory=sensory.tolist(),

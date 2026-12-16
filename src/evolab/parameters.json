@@ -1,0 +1,52 @@
+{
+  "food": {
+    "label": "Food capacity",
+    "effect": "Maximum number of food items across the whole world. The world starts full. Raising the limit adds food immediately and lowering it removes any excess.",
+    "selection": "A larger supply can help more swimmers reproduce early. Once food runs low, regrowth limits how many new meals are available."
+  },
+  "regen": {
+    "label": "Regrowth rate",
+    "effect": "Expected new food items per 20 steps (one second at normal speed) while below capacity. Each step has a regen / 20 chance of adding one item. Zero stops regrowth.",
+    "selection": "Scarce food can favor swimmers that find meals with less effort. Faster regrowth can support more offspring and make costly searches affordable."
+  },
+  "nutrition": {
+    "label": "Food energy",
+    "effect": "Energy per algae meal before the 200 energy cap and any learning cost. In even seasons of Seasonal Lagoon this value applies to spores instead. A larger meal also reinforces recent Adaptive actions more strongly.",
+    "selection": "Richer meals can let swimmers reproduce after fewer catches. When foods differ in value, swimmers that reach the richer food more often may leave more offspring."
+  },
+  "spore_energy": {
+    "label": "Spore energy",
+    "effect": "Energy per spore meal before the 200 energy cap and any learning cost. In even seasons of Seasonal Lagoon this value applies to algae instead. Open Pond has no spores.",
+    "selection": "When spores pay less than the learning cost, Adaptive swimmers lose energy on each spore meal. Equal food values remove the energy advantage of finding one type over the other."
+  },
+  "current_speed": {
+    "label": "Current",
+    "effect": "Peak eastward drift in Tidal Channel, in world units per step. The flow moves swimmers and food fastest in the middle. Drifting costs no swimming energy.",
+    "selection": "A stronger current changes where swimmers encounter food. Routes between slow and fast water can become more or less profitable."
+  },
+  "living": {
+    "label": "Living",
+    "effect": "Energy every swimmer spends each step regardless of speed, brain activity or meals.",
+    "selection": "Higher upkeep shortens the time a swimmer can go without food. Swimmers that feed reliably may reproduce more often. Lower upkeep allows longer gaps between meals."
+  },
+  "movement": {
+    "label": "Movement",
+    "effect": "Energy spent each step equals this value times swimming speed squared. Doubling speed costs four times as much to swim. Tidal drift is free.",
+    "selection": "Higher costs can favor slower swimming or shorter searches. At lower costs, covering more ground may bring in enough extra food to pay for speed."
+  },
+  "thinking": {
+    "label": "Thinking",
+    "effect": "Energy per enabled hidden neuron each step. All eight cost energy even when their output is zero. Muting a neuron removes its cost and can change how a swimmer acts.",
+    "selection": "Higher costs increase the need for food equally for both types with all neurons enabled. Brain size is fixed and offspring start unmuted, so smaller brains cannot evolve here."
+  },
+  "learning": {
+    "label": "Learning",
+    "effect": "Energy an Adaptive swimmer pays after each meal to update its motor weights. At zero it still learns for free. This setting leaves the update strength unchanged. Instinct swimmers never pay.",
+    "selection": "Higher costs can favor Instinct swimmers unless learning helps Adaptive swimmers earn enough extra food. Offspring inherit their parent's starting weights with mutation. Learned changes stay with the parent."
+  },
+  "mutation": {
+    "label": "Mutation",
+    "effect": "Standard deviation of independent Gaussian noise added to each inherited weight and bias at birth. Zero copies the parent's starting network exactly. Existing swimmers are unaffected.",
+    "selection": "Larger changes produce more varied offspring and can disrupt successful behavior. Smaller changes preserve it more closely. Survival and reproduction determine which variants spread."
+  }
+}

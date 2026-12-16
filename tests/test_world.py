@@ -50,6 +50,22 @@ def test_meal_learning_cost_and_inheritance():
     assert not np.any(child.brain.trace)
 
 
+def test_free_learning_keeps_the_same_update():
+    world = World(Settings(food=1), pairs=0)
+    swimmer = world.add("adaptive")
+    swimmer.brain.motor[-1][2] = 10
+    world.place(swimmer.pos)
+    start = world.snapshot()
+    free = World.restore(start)
+    free.configure({"learning": 0})
+    world.step()
+    free.step()
+    other = free.state.swimmers[0]
+    assert other.meals == swimmer.meals == 1
+    assert other.energy == pytest.approx(swimmer.energy + 1)
+    assert other.brain.motor == swimmer.brain.motor != start["swimmers"][0]["brain"]["motor"]
+
+
 def test_only_one_winner_and_no_instinct_training():
     world = World(Settings(food=1), pairs=0)
     a, b = world.add("instinct"), world.add("instinct")

@@ -1,0 +1,6 @@
+{
+  "environment": "seasonal",
+  "season_steps": 500,
+  "nutrition": 26,
+  "spore_energy": 12
+}

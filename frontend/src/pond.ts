@@ -1,9 +1,10 @@
+import { drawSeabed } from "./seabed";
 import { Application, Graphics, Sprite, Texture } from "pixi.js";
 import { send, useLab, zoomBy, type Point, type Swimmer } from "./lab";
 
 const TAU = Math.PI * 2;
 const clamp = (x: number, max: number) => Math.max(0, Math.min(max, x));
-const colors = { instinct: 0xff9c69, adaptive: 0x48e6e6 };
+const colors = { instinct: 0xffb47c, adaptive: 0x61dfeb };
 
 function painted(
   w: number,
@@ -17,112 +18,11 @@ function painted(
   return Texture.from(canvas);
 }
 
-// A separate deterministic stream keeps decorative scenery out of the experiment.
-function seabed() {
-  let seed = 934;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  return painted(1680, 1200, (c) => {
-    c.scale(2, 2);
-    c.fillStyle = "#071421";
-    c.fillRect(0, 0, 840, 600);
-    function pool(x: number, y: number, r: number, color: string) {
-      const gradient = c.createRadialGradient(x, y, 0, x, y, r);
-      gradient.addColorStop(0, color);
-      gradient.addColorStop(1, color.slice(0, 7) + "00");
-      c.fillStyle = gradient;
-      c.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    pool(130, 80, 410, "#12636870");
-    pool(720, 550, 480, "#0d555b88");
-    pool(450, 230, 440, "#143c5299");
-    for (let i = 0; i < 150; i++)
-      pool(
-        rand() * 840,
-        rand() * 600,
-        30 + rand() * 130,
-        rand() > 0.55 ? "#17788116" : "#02061823",
-      );
-    // Depth contours of submerged banks.
-    for (const [x, y, r] of [
-      [-54, 40, 190],
-      [780, 685, 215],
-      [870, 120, 133],
-      [95, 620, 118],
-      [-110, 375, 168],
-      [490, -76, 114],
-    ]) {
-      for (let k = 0; k < 14; k++) {
-        c.beginPath();
-        for (let t = 0; t <= 6.3; t += 0.024) {
-          const d =
-            (r - 9 * k) *
-            (1 +
-              0.105 * Math.sin(t * 4 + x) +
-              0.047 * Math.cos(t * 9 + y) +
-              0.014 * Math.cos(t * 17 - k * 0.24));
-          c.lineTo(x + Math.cos(t) * d, y + Math.sin(t) * d * 0.87);
-        }
-        c.closePath();
-        c.fillStyle = "#10374812";
-        c.fill();
-        c.lineWidth = 0.9;
-        c.strokeStyle = "rgba(81,176,176," + (0.038 + k * 0.005) + ")";
-        c.stroke();
-      }
-    }
-    for (let i = 0; i < 5800; i++) {
-      c.fillStyle = "rgba(165,236,244," + rand() * 0.21 + ")";
-      const size = 0.2 + rand() * 0.95;
-      c.fillRect(rand() * 840, rand() * 600, size, size);
-    }
-    for (let i = 0; i < 170; i++) {
-      const x = rand() * 840,
-        y = rand() * 600;
-      c.beginPath();
-      c.arc(x, y, rand() * 3 + 0.6, 0, TAU);
-      c.strokeStyle = "#8dffff26";
-      c.lineWidth = 0.7;
-      c.stroke();
-    }
-    // Branching fronds layer the foreground along the edge of the pond.
-    function frond(length: number, depth: number) {
-      const bend = (rand() - 0.5) * 0.48;
-      c.rotate(bend);
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.quadraticCurveTo(-length * 0.11, -length * 0.48, 0, -length);
-      c.quadraticCurveTo(length * 0.11, -length * 0.45, 0, 0);
-      c.fillStyle = depth ? "#2e858a54" : "#49b2a967";
-      c.fill();
-      if (!depth) return;
-      for (let i = 0; i < 6; i++) {
-        c.save();
-        c.translate(0, -length * (0.21 + 0.145 * i));
-        c.rotate((i % 2 ? 1 : -1) * (0.35 + rand() * 0.6));
-        frond(length * (0.28 + rand() * 0.32), depth - 1);
-        c.restore();
-      }
-    }
-    for (const [x, y, angle] of [
-      [0, 18, 1.7],
-      [34, 0, 2.7],
-      [822, 600, -0.7],
-      [840, 580, -0.8],
-      [0, 540, 1.3],
-      [800, 0, 3.7],
-      [192, 605, 0.2],
-      [840, 102, -1.2],
-    ]) {
-      for (let i = 0; i < 6; i++) {
-        c.save();
-        c.translate(x + rand() * 30 - 15, y + rand() * 30 - 15);
-        c.rotate(angle + rand() * 1.7 - 0.85);
-        c.globalAlpha = 0.22 + rand() * 0.65;
-        frond(24 + rand() * 48, 2);
-        c.restore();
-      }
-    }
-  });
+async function foodTexture(src: string) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  return Texture.from(img);
 }
 
 function glow() {
@@ -152,31 +52,38 @@ function drawSwimmer(
     x + a * dx - b * dy,
     y + a * dy + b * dx,
   ];
-  const wave = Math.sin(time * 0.014 + s.id) * 3.4;
-  // Tapered flagellum, paired translucent fins and a bright membrane.
+  // A translucent membrane encloses the nucleus and a ribbed motor organ.
+  // Bend only the trailing filaments. The heading comes from the simulation.
+  const phase = time * 0.013 + s.id;
   for (const sign of [-1, 1]) {
-    g.moveTo(...p(-5, 0))
-      .bezierCurveTo(...p(-15, sign * 4), ...p(-18, wave * 2), ...p(-27, wave))
-      .quadraticCurveTo(...p(-17, wave * 2.4), ...p(-5, sign * 2))
-      .fill({ color, alpha: 0.85 });
-    g.moveTo(...p(4, sign * 4))
-      .quadraticCurveTo(
-        ...p(-1, sign * (13 + wave * 0.55)),
-        ...p(-8, sign * 10),
+    const wave = Math.sin(phase + sign * 0.7) * 3;
+    g.moveTo(...p(-6, sign * 1.8))
+      .bezierCurveTo(
+        ...p(-15, wave + sign * 2),
+        ...p(-17, -wave * 1.7),
+        ...p(-27 + sign * 2, wave + 0.6 * sign),
       )
-      .lineTo(...p(-5, sign * 2))
-      .fill({ color, alpha: 0.68 });
+      .stroke({ color, width: scale * 0.85, alpha: 0.78 });
   }
-  g.moveTo(...p(-11, 0))
-    .bezierCurveTo(...p(-5, -9), ...p(11, -10), ...p(11, 0))
-    .bezierCurveTo(...p(11, 10), ...p(-5, 9), ...p(-11, 0))
-    .fill({ color, alpha: 0.9 })
-    .stroke({ color: 0xe5fffa, width: 0.8 * scale, alpha: 0.85 });
-  g.circle(...p(-2, 0), 3.2 * scale).fill({ color: 0x092734, alpha: 0.52 });
-  g.circle(...p(-2, 0), 1.55 * scale).fill({ color: 0xffffff, alpha: 0.76 });
+  g.moveTo(...p(-12, 0))
+    .bezierCurveTo(...p(-5, -4), ...p(6, -12), ...p(12, 0))
+    .bezierCurveTo(...p(6, 12), ...p(-5, 4), ...p(-12, 0))
+    .fill({ color, alpha: 0.35 })
+    .stroke({ color, width: 1.25 * scale });
+  for (let i = 0; i < 5; i++) {
+    const a = -9 + 2 * i,
+      b = 1.2 + i * 0.54;
+    g.moveTo(...p(a, -b))
+      .quadraticCurveTo(...p(a + 2, 0), ...p(a, b))
+      .stroke({ color, width: 0.85 * scale, alpha: 0.88 });
+  }
+  g.circle(...p(4, 0), 4.8 * scale).fill({ color, alpha: 0.65 });
+  g.circle(...p(4, 0), 2.9 * scale).fill({ color: 0x152a3e, alpha: 0.85 });
+  g.circle(...p(4.5, -0.4), 1.65 * scale).fill(0xe4f9fa);
   for (const sign of [-1, 1]) {
-    g.circle(...p(6, sign * 3), 2.45 * scale).fill(0xecffff);
-    g.circle(...p(6.8, sign * 3), 1.48 * scale).fill(0x0d1c30);
+    g.moveTo(...p(-1, 4 * sign))
+      .quadraticCurveTo(...p(6, 8 * sign), ...p(11, 0.3 * sign))
+      .stroke({ color: 0xffffff, alpha: 0.72, width: 0.8 * scale });
   }
 }
 
@@ -192,7 +99,15 @@ export async function mountPond(host: HTMLDivElement) {
   });
   const canvas = app.canvas;
   host.prepend(canvas);
-  const bed = new Sprite(seabed());
+  const [algae, spores, poison] = await Promise.all([
+    foodTexture("/algae.svg"),
+    foodTexture("/spores.svg"),
+    foodTexture("/poison.svg"),
+  ]);
+  const bed = new Sprite();
+  let bedKey = "";
+  const seabeds = new Map<boolean, Texture>();
+  const meals: Sprite[] = [];
   const halo = glow();
   app.stage.addChild(bed);
   const drawings = new Graphics();
@@ -258,6 +173,7 @@ export async function mountPond(host: HTMLDivElement) {
       y = e.offsetY + offsetY;
     if (placing) {
       send("place", {
+        food_kind: placing,
         point: [clamp(x / sx, frame.width), clamp(y / sy, frame.height)],
       });
       return;
@@ -295,6 +211,24 @@ export async function mountPond(host: HTMLDivElement) {
     )
       return;
     previous = state;
+    const env = frame.settings.environment;
+    const autumn = env === "seasonal" && frame.season % 2 === 0;
+    const key = env + ":" + frame.rocks.length;
+    if (key !== bedKey) {
+      for (const texture of seabeds.values()) texture.destroy(true);
+      seabeds.clear();
+      bedKey = key;
+    }
+    // Keep both seasonal textures for rapid swaps at high playback speeds.
+    let texture = seabeds.get(autumn);
+    if (!texture) {
+      texture = painted(1260, 900, (c) =>
+        drawSeabed(c.canvas, env, frame.rocks, autumn),
+      );
+      seabeds.set(autumn, texture);
+    }
+    bed.texture = texture;
+    bed.tint = frame.night ? 0x5568ae : 0xffffff;
     if (!frame.paused) elapsed += deltaMS;
     if (revision !== frame.revision) {
       tracks.clear();
@@ -322,14 +256,64 @@ export async function mountPond(host: HTMLDivElement) {
     bed.position.set(-offsetX, -offsetY);
     const g = drawings.clear();
     used = 0;
-    for (const [a, b] of frame.food) {
+    if (env === "tidal" && frame.settings.current_speed > 0) {
+      for (let j = 0; j < 90; j++) {
+        const a = (j * 137.5) % frame.width,
+          b = (j * 43.7) % frame.height;
+        const drift =
+          frame.settings.current_speed *
+          Math.sin((Math.PI * b) / frame.height) ** 2;
+        const x = ((a + drift * frame.tick) % frame.width) * sx - offsetX,
+          y = b * sy - offsetY;
+        const length = (5 + drift * 24) * sx;
+        g.moveTo(x - length, y)
+          .quadraticCurveTo(x - length * 0.4, y + Math.sin(j) * scale * 3, x, y)
+          .stroke({ color: 0xa6dafe, width: 0.9, alpha: 0.32 });
+        g.circle(x, y, 1.1 * scale).fill({ color: 0x9bdbfc, alpha: 0.45 });
+      }
+    }
+    for (const [i, [a, b]] of frame.food.entries()) {
       const x = a * sx - offsetX,
         y = b * sy - offsetY;
-      const r = scale * (3.15 + 0.45 * Math.sin(a + b + elapsed * 0.002));
-      light(x, y, r * 10, 0x94f55c, 0.47);
-      g.circle(x, y, r).fill(0xadf478);
-      g.circle(x - 0.7, y - 0.8, r * 0.56).fill(0xe7ffb9);
+      const pod = frame.food_types[i] === "spores";
+      const toxic = frame.food_types[i] === "poison";
+      const size = scale * (toxic ? 14 : pod ? 9 : 12);
+      const tint = toxic ? 0xff7899 : pod ? 0xf0c675 : 0xa9db89;
+      light(x, y, size * 2, tint, frame.night ? 0.38 : 0.22);
+      if (frame.settings.food_speed) {
+        const dir = frame.food_headings[i];
+        const length = 7 + 6 * frame.settings.food_speed;
+        g.moveTo(x, y)
+          .lineTo(
+            x - Math.cos(dir) * length * sx,
+            y - Math.sin(dir) * length * sy,
+          )
+          .stroke({ color: tint, width: 1, alpha: 0.45 });
+      }
+      if (
+        frame.paused &&
+        frame.intervention === "place" &&
+        i === frame.food.length - 1
+      ) {
+        g.circle(x, y, size * 0.85).stroke({ color: 0xffffff, width: 1.6 });
+      }
+      if (!meals[i]) {
+        const item = new Sprite();
+        item.anchor.set(0.5);
+        meals.push(item);
+        app.stage.addChild(item);
+      }
+      const item = meals[i];
+      item.texture = toxic ? poison : pod ? spores : algae;
+      item.visible = true;
+      item.position.set(x, y);
+      item.rotation =
+        frame.food_headings[i] ??
+        1.65 * Math.sin(b * 12) + 0.14 * Math.sin(b + elapsed * 0.002);
+      item.width = item.height = size;
     }
+    for (let i = frame.food.length; i < meals.length; i++)
+      meals[i].visible = false;
     if (tick !== frame.tick || tracks.size !== frame.swimmers.length) {
       tick = frame.tick;
       lastTime = performance.now();
@@ -341,6 +325,8 @@ export async function mountPond(host: HTMLDivElement) {
           pos: s.pos,
           angle: s.heading,
         };
+        if (Math.abs(t.pos[0] - s.pos[0]) > frame.width / 2)
+          t.points.length = 0;
         t.points.push(s.pos);
         if (t.points.length > 34) t.points.shift();
         tracks.set(s.id, t);
@@ -364,7 +350,7 @@ export async function mountPond(host: HTMLDivElement) {
         y = t.pos[1] * sy - offsetY;
       const color = colors[s.kind];
       const angle = Math.atan2(Math.sin(t.angle) * sy, Math.cos(t.angle) * sx);
-      light(x, y, 65 * scale, color, 0.46);
+      light(x, y, 50 * scale, color, 0.26);
       if (trails) {
         for (let i = 1; i < t.points.length; i++) {
           const prev = t.points[i - 1],
@@ -380,22 +366,32 @@ export async function mountPond(host: HTMLDivElement) {
       }
       if (s.id === selected?.id) {
         if (senses) {
-          for (const beta of [-Math.PI / 3, 0, Math.PI / 3]) {
+          const spread = (s.spread * Math.PI) / 180;
+          for (const beta of [-spread, 0, spread]) {
             const bearing = t.angle + beta;
             // The boundary is a cosine lobe, matching directional sensitivity.
             g.moveTo(x, y);
             for (let i = -16; i <= 16; i++) {
               const u = (i * Math.PI) / 32,
-                r = frame.sight * Math.cos(u);
+                theta = bearing + u;
+              let r = frame.sight * Math.cos(u);
+              for (const [cx, cy, radius] of frame.rocks) {
+                const dx = cx - t.pos[0],
+                  dy = cy - t.pos[1];
+                const along = dx * Math.cos(theta) + dy * Math.sin(theta);
+                const disc = radius ** 2 - dx ** 2 - dy ** 2 + along ** 2;
+                if (along > 0 && disc >= 0)
+                  r = Math.min(r, along - Math.sqrt(disc));
+              }
               g.lineTo(
                 x + sx * r * Math.cos(bearing + u),
                 y + sy * r * Math.sin(bearing + u),
               );
             }
-            g.fill({ color, alpha: 0.055 }).stroke({
+            g.fill({ color, alpha: frame.paused ? 0.115 : 0.055 }).stroke({
               color,
               width: 1,
-              alpha: 0.28,
+              alpha: frame.paused ? 0.75 : 0.35,
             });
           }
         }
@@ -415,7 +411,7 @@ export async function mountPond(host: HTMLDivElement) {
       const since = frame.tick - s.last_meal;
       if (since < 12)
         g.circle(x, y, (14 + since * 2) * scale).stroke({
-          color: 0xbcff83,
+          color: s.last_poison === s.last_meal ? 0xff7296 : 0xbcff83,
           alpha: 0.8 - since * 0.06,
           width: 2,
         });
@@ -426,7 +422,10 @@ export async function mountPond(host: HTMLDivElement) {
     else app.stage.setChildIndex(drawings, app.stage.children.length - 1);
   });
   return () => {
-    bed.texture.destroy(true);
+    for (const texture of seabeds.values()) texture.destroy(true);
+    algae.destroy(true);
+    spores.destroy(true);
+    poison.destroy(true);
     halo.destroy(true);
     app.destroy(true, { children: true });
   };

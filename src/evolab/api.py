@@ -9,7 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .brains import HIDDEN, Kind
-from .world import CAP, HEIGHT, SIGHT, WIDTH, Point, Settings, World
+from .habitats import HEIGHT, SIGHT, WIDTH, FoodKind, clear
+from .world import CAP, Point, Settings, World
 
 
 class Command(BaseModel):
@@ -24,6 +25,7 @@ class Command(BaseModel):
         "mute",
         "config",
         "place",
+        "season",
         "reset",
         "save",
         "load",
@@ -34,6 +36,7 @@ class Command(BaseModel):
     index: int = Field(default=0, ge=0, lt=HIDDEN)
     changes: dict = Field(default_factory=dict)
     point: Point = (WIDTH / 2, HEIGHT / 2)
+    food_kind: FoodKind = "algae"
     snapshot: dict = Field(default_factory=dict)
     start: Literal["mixed", "solo", "empty"] | None = None
 
@@ -60,7 +63,13 @@ class Lab:
             case "config":
                 world.configure(cmd.changes)
             case "place":
-                world.place(cmd.point)
+                if not clear(cmd.point, world.rocks, 6):
+                    return {"error": "Choose open water outside the rocks."}
+                if not state.settings.food:
+                    return {"error": "Increase food capacity before placing food."}
+                world.place(cmd.point, cmd.food_kind)
+            case "season":
+                world.change_season()
             case "add":
                 self.selected = world.add(cmd.kind).id
             case "select" | "mute":
@@ -108,11 +117,18 @@ class Lab:
             "revision": self.revision,
             "width": WIDTH,
             "height": HEIGHT,
-            "sight": SIGHT,
+            "sight": self.world.sight(chosen) if chosen else SIGHT,
+            "night": self.world.night,
             "capacity": CAP,
             "settings": state.settings.model_dump(),
             "metrics": self.world.metrics(),
-            "food": state.food,
+            "food": [f.pos for f in state.food],
+            "food_types": [f.kind for f in state.food],
+            "food_headings": [f.heading for f in state.food] if state.settings.food_speed else [],
+            "food_values": self.world.food_values,
+            "rocks": self.world.rocks,
+            "season": state.season,
+            "remaining": state.settings.season_steps - state.season_age,
             "swimmers": [s.model_dump(exclude={"brain"}) for s in swimmers],
             "selected": self.selected,
             "brain": self.world.inspect(chosen) if chosen else None,
@@ -131,6 +147,7 @@ def create_app(device="cpu"):
         try:
             await ws.send_json(lab.frame())
             while True:
+                intervention = None
                 try:
                     # Even a slow batch must leave a chance for pause and reset.
                     timeout = None if lab.paused else max(0.001, deadline - clock())
@@ -141,7 +158,10 @@ def create_app(device="cpu"):
                 else:
                     try:
                         was_paused = lab.paused
-                        result = lab.command(Command.model_validate_json(raw))
+                        cmd = Command.model_validate_json(raw)
+                        result = lab.command(cmd)
+                        if cmd.op in ("place", "mute", "step"):
+                            intervention = cmd.op
                         if result:
                             await ws.send_json(result)
                             continue
@@ -154,7 +174,10 @@ def create_app(device="cpu"):
                             }
                         )
                         continue
-                await ws.send_json(lab.frame())
+                frame = lab.frame()
+                if intervention:
+                    frame["intervention"] = intervention
+                await ws.send_json(frame)
         except WebSocketDisconnect:
             pass
 

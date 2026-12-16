@@ -1,4 +1,5 @@
 {
+    "environment": "pond",
     "seed": 42,
     "initial_adaptive": 9,
     "initial_instinct": 9,

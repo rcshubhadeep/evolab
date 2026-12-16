@@ -1,0 +1,8 @@
+{
+  "environment": "pond",
+  "poison_rate": 0.15,
+  "phase_steps": 200,
+  "food_speed": 0.8,
+  "memory": true,
+  "evolve_sensors": true
+}

@@ -17,13 +17,16 @@ def test_lab_controls():
 
         first = command("reset", start="solo")
         assert len(first["swimmers"]) == 1 and first["paused"]
-        assert command("mute", id=1, index=0)["brain"]["hidden"][0] == 0
+        muted = command("mute", id=1, index=0)
+        assert muted["brain"]["hidden"][0] == 0 and muted["intervention"] == "mute"
         assert command("config", changes={"food": 1})["settings"]["food"] == 1
-        assert command("place", point=[100, 100])["food"] == [[100, 100]]
+        placed = command("place", point=[100, 100])
+        assert placed["food"] == [[100, 100]] and placed["intervention"] == "place"
         assert command("add", kind="instinct")["selected"] == 2
         assert command("select", id=1)["selected"] == 1
         saved = command("save")["snapshot"]
-        assert command("step")["tick"] == 1
+        stepped = command("step")
+        assert stepped["tick"] == 1 and stepped["intervention"] == "step"
         assert command("load", snapshot=saved)["tick"] == 0
         assert "error" in command("config", changes={"food": -1})
         assert "error" in command("load", snapshot={"version": 3})

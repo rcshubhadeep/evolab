@@ -17,39 +17,81 @@ export function Cell({ kind }: { kind: Kind }) {
       className={kind}
       aria-hidden="true"
     >
-      <g transform="rotate(-23 23 19)" fill="currentColor">
+      <g transform="rotate(-20 23 19)" stroke="currentColor" fill="none">
         <path
-          d="M23 18Q19 11 6 9Q7 17 23 18M23 20Q19 27 6 29Q7 21 23 20"
-          opacity=".7"
+          strokeWidth="1.2"
+          d="M2 23C9 12 11 24 18 18M3 25Q7 20 11 21T19 19"
         />
         <path
-          d="M2 21Q6 16 13 18C23 5 40 6 41 19C41 30 24 33 13 21Q5 18 2 21"
-          stroke="#fff"
-          strokeOpacity=".5"
+          d="M13 19C23 12 34 5 43 19C34 33 23 26 13 19Z"
+          fill="currentColor"
+          fillOpacity=".18"
+          strokeWidth="1.7"
         />
-        <circle cx="24" cy="19" r="5" fill="#17313d" opacity=".6" />
-        <circle cx="24" cy="19" r="2" fill="white" />
-        {[15, 23].map((y) => (
-          <g key={y}>
-            <circle cx="34" cy={y} r="3.3" fill="white" />
-            <circle cx="35" cy={y} r="2" fill="#172033" />
-          </g>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <path
+            key={i}
+            d={`M${17 + i * 2} ${17 - 0.55 * i}q3 ${2 + 0.55 * i} 0 ${4 + 1.1 * i}`}
+          />
         ))}
+        <circle cx="32" cy="19" r="4.6" strokeWidth="2.3" />
+        <circle cx="32" cy="19" r="1.6" fill="currentColor" />
       </g>
     </svg>
   );
 }
 
 const labels = ["Left", "Front", "Right", "Rivals", "Energy", "Speed"];
+const mixedLabels = [
+  "Alg L",
+  "Alg F",
+  "Alg R",
+  "Rivals",
+  "Energy",
+  "Speed",
+  "Spore L",
+  "Spore F",
+  "Spore R",
+  "Rock L",
+  "Rock F",
+  "Rock R",
+];
 const outputs = ["Turn", "Thrust", "Eat"];
-function NetworkMap({ brain: b, id }: { brain: Brain; id: number }) {
+function NetworkMap({
+  brain: b,
+  id,
+  settings,
+}: {
+  brain: Brain;
+  id: number;
+  settings: Frame["settings"];
+}) {
+  const inputLabels = [
+    ...(settings.environment === "pond"
+      ? labels
+      : mixedLabels.slice(0, settings.environment === "archipelago" ? 12 : 9)),
+    ...(settings.poison_rate ? ["Tox L", "Tox F", "Tox R"] : []),
+    ...(settings.memory ? ["Mem L", "Mem F", "Mem R"] : []),
+  ];
+  const height = Math.max(182, (inputLabels.length - 1) * 13 + 16);
   const xs = [58, 131, 204];
   const layers = [b.inputs, b.hidden, b.outputs];
   const y = (l: number, i: number) =>
-    90 + (i - (layers[l].length - 1) / 2) * [26, 22, 43][l];
-  const color = (v: number) => (v >= 0 ? "#008d84" : "#ce5723");
+    height / 2 +
+    (i - (layers[l].length - 1) / 2) *
+      [
+        Math.min(26, (height - 16) / (b.inputs.length - 1)),
+        Math.min(29, (height - 24) / 7),
+        43,
+      ][l];
+  const color = (v: number) => (v >= 0 ? "#19768a" : "#bc5d2b");
   return (
-    <svg className="network" viewBox="0 0 264 182" aria-label="Neural activity">
+    <svg
+      className="network"
+      viewBox={`0 0 264 ${height}`}
+      style={{ minHeight: height > 182 ? height * 0.86 : undefined }}
+      aria-label="Neural activity"
+    >
       {[b.sensory, b.motor].map((matrix, l) =>
         matrix.map((row, i) =>
           row.map((weight, j) => {
@@ -77,7 +119,7 @@ function NetworkMap({ brain: b, id }: { brain: Brain; id: number }) {
         layer.map((v, i) => {
           const mute = () => send("mute", { id, index: i });
           const disabled = l === 1 && b.muted[i];
-          const label = [labels[i], "Neuron " + (i + 1), outputs[i]][l];
+          const label = [inputLabels[i], "Neuron " + (i + 1), outputs[i]][l];
           return (
             <g
               key={l + "-" + i}
@@ -98,13 +140,22 @@ function NetworkMap({ brain: b, id }: { brain: Brain; id: number }) {
                 : {})}
             >
               <title>{label + " " + v.toFixed(3)}</title>
+              {l === 1 && (
+                <rect
+                  x="-17"
+                  y="-11"
+                  width="34"
+                  height="22"
+                  fill="transparent"
+                />
+              )}
               <circle
-                r={l === 1 ? 7 : 5.5}
-                fill="#f9fbf6"
+                r={l === 1 ? 8.5 : 5.5}
+                fill="#f7f9fb"
                 stroke={disabled ? "#667283" : color(v)}
               />
               <circle
-                r={l === 1 ? 6 : 5}
+                r={l === 1 ? 7 : 5}
                 fill={color(v)}
                 opacity={disabled ? 0 : 0.12 + 0.88 * Math.abs(v)}
               />
@@ -128,6 +179,7 @@ function NetworkMap({ brain: b, id }: { brain: Brain; id: number }) {
 
 export function Inspector({ frame: f }: { frame: Frame }) {
   const follow = useLab((s) => s.follow);
+  const comparison = useLab((s) => s.comparison);
   const i = f.swimmers.findIndex((s) => s.id === f.selected);
   const s = f.swimmers[i];
   const cycle = (delta: number) =>
@@ -135,7 +187,7 @@ export function Inspector({ frame: f }: { frame: Frame }) {
       id: f.swimmers[(i + delta + f.swimmers.length) % f.swimmers.length].id,
     });
   return (
-    <aside className="panel inspector">
+    <aside className={"panel inspector" + (f.paused ? " inspecting" : "")}>
       <div className="sectionTitle">
         <Crosshair /> Inspector
         <div className="cycle">
@@ -196,29 +248,86 @@ export function Inspector({ frame: f }: { frame: Frame }) {
               Generation<b>{s.generation}</b>
             </span>
             <span>
-              Meals<b>{s.meals}</b>
+              {f.settings.poison_rate ? (
+                <>
+                  Meals / toxic
+                  <b>
+                    {s.meals} / {s.poison_meals}
+                  </b>
+                </>
+              ) : f.settings.environment === "pond" ? (
+                <>
+                  Meals<b>{s.meals}</b>
+                </>
+              ) : (
+                <>
+                  Algae / spores
+                  <b>
+                    {s.meals - s.spore_meals} / {s.spore_meals}
+                  </b>
+                </>
+              )}
             </span>
             <span>
               Offspring<b>{s.offspring}</b>
             </span>
           </div>
+          {(f.settings.evolve_sensors || f.settings.phase_steps > 0) && (
+            <div className="vision">
+              <span>
+                Sight <b>{Number(f.sight.toFixed(1))}</b>
+              </span>
+              <span>
+                Side angle <b>±{Number(s.spread.toFixed(1))}°</b>
+              </span>
+              {f.settings.evolve_sensors && (
+                <small>
+                  Daylight mean · {f.metrics.mean_sight} units, ±
+                  {f.metrics.mean_spread}°
+                </small>
+              )}
+            </div>
+          )}
           <div className="sectionTitle divider">
             <Network />
             Neural activity
           </div>
-          <NetworkMap brain={f.brain} id={s.id} />
-          <div className="legend">
-            <span>
-              <i className="adaptive" />
-              Positive
-            </span>
-            <span>
-              <i className="instinct" />
-              Negative
-            </span>
-          </div>
+          {f.paused && (
+            <div className="decisions" aria-live="polite">
+              <div>
+                <strong>{comparison?.label ?? "Before noise"}</strong>
+                <span>{comparison ? "Before → Now" : "Now"}</span>
+              </div>
+              {f.brain.outputs.map((v, j) => (
+                <div key={j}>
+                  <span>{outputs[j]}</span>
+                  <code>
+                    {comparison && (
+                      <span>{comparison.outputs[j].toFixed(4)} → </span>
+                    )}
+                    {v.toFixed(4)}
+                  </code>
+                </div>
+              ))}
+            </div>
+          )}
+          <NetworkMap brain={f.brain} id={s.id} settings={f.settings} />
+          {!f.paused && (
+            <div className="legend">
+              <span>
+                <i className="adaptive" />
+                Positive
+              </span>
+              <span>
+                <i className="instinct" />
+                Negative
+              </span>
+            </div>
+          )}
           <small className="tip">
-            Click a middle neuron to mute or enable it.
+            {f.paused
+              ? "Click a middle neuron to compare outputs before exploration noise."
+              : "Pause to compare decisions or mute a neuron."}
           </small>
         </>
       )}

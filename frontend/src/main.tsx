@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
   ChartNoAxesCombined,
+  ChevronDown,
   CircleHelp,
   Download,
   Eye,
@@ -30,64 +31,21 @@ import {
   useLab,
   zoomBy,
   type Frame,
+  type Conditions,
   type Kind,
   type Metric,
 } from "./lab";
 import { Inspector, Cell } from "./Inspector";
+import {
+  HabitatPicker,
+  habitats,
+  ConditionsForm,
+  conditionCount,
+} from "./Habitat";
+import { GuideButton, ParameterGuide, Slider, type Key } from "./Parameters";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
-const sliders: Record<string, [string, number, number, number, string]> = {
-  food: ["Food capacity", 0, 300, 5, "Maximum food in the pond"],
-  regen: ["Regrowth rate", 0, 20, 0.5, "Expected food per 20 steps"],
-  nutrition: ["Food energy", 1, 60, 1, "Energy gained per meal"],
-  living: ["Living", 0, 0.5, 0.01, "Energy per step"],
-  movement: ["Movement", 0, 0.1, 0.005, "Energy per unit of speed squared"],
-  thinking: [
-    "Thinking",
-    0,
-    0.04,
-    0.001,
-    "Energy per enabled hidden neuron per step",
-  ],
-  learning: ["Learning", 0, 20, 0.5, "Energy per adaptive update"],
-  mutation: [
-    "Mutation",
-    0,
-    0.3,
-    0.01,
-    "Standard deviation of inherited weight changes",
-  ],
-};
-function Slider({ name, frame }: { name: string; frame: Frame }) {
-  const [label, min, max, step, hint] = sliders[name],
-    value = frame.settings[name];
-  return (
-    <label className="slider" title={hint}>
-      <span>{label}</span>
-      <output>
-        {value}
-        {name === "regen" ? " /s" : ""}
-      </output>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        aria-label={label}
-        style={
-          {
-            "--percent": (100 * (value - min)) / (max - min) + "%",
-          } as CSSProperties
-        }
-        onChange={(e) =>
-          send("config", { changes: { [name]: Number(e.target.value) } })
-        }
-      />
-    </label>
-  );
-}
 function Controls({
   frame: f,
   onSetup,
@@ -95,22 +53,36 @@ function Controls({
   frame: Frame;
   onSetup: () => void;
 }) {
+  const [help, open] = useState<Key | null>(null);
   return (
-    <aside className="panel controls">
+    <aside className="panel controls" data-environment={f.settings.environment}>
       <div className="sectionTitle">
         <SlidersHorizontal />
         Parameters
+        <GuideButton open={open} />
       </div>
+      {help && (
+        <ParameterGuide initial={help} frame={f} close={() => open(null)} />
+      )}
       <h3>Environment</h3>
-      {["food", "regen", "nutrition"].map((name) => (
-        <Slider key={name} name={name} frame={f} />
+      {(["food", "regen"] as const).map((name) => (
+        <Slider key={name} name={name} frame={f} open={open} />
       ))}
+      <div className="meal-values">
+        <Slider name="nutrition" frame={f} open={open} />
+        {f.settings.environment !== "pond" && (
+          <Slider name="spore_energy" frame={f} open={open} />
+        )}
+      </div>
+      {f.settings.environment === "tidal" && (
+        <Slider name="current_speed" frame={f} open={open} />
+      )}
       <h3>Energy costs</h3>
-      {["living", "movement", "thinking", "learning"].map((name) => (
-        <Slider key={name} name={name} frame={f} />
+      {(["living", "movement", "thinking", "learning"] as const).map((name) => (
+        <Slider key={name} name={name} frame={f} open={open} />
       ))}
       <h3>Population</h3>
-      <Slider name="mutation" frame={f} />
+      <Slider name="mutation" frame={f} open={open} />
       {(["adaptive", "instinct"] as Kind[]).map((kind) => (
         <div className="population row" key={kind}>
           <Cell kind={kind} />
@@ -144,10 +116,44 @@ function Controls({
   );
 }
 
-function Pond({ frame: f }: { frame: Frame }) {
+function Pond({
+  frame: f,
+  onSetup,
+  onConditions,
+}: {
+  frame: Frame;
+  onSetup: () => void;
+  onConditions: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [large, setLarge] = useState(false);
   const { placing, trails, senses, zoom } = useLab();
+  const env = f.settings.environment;
+  const count = conditionCount(f.settings);
+  const phase = f.settings.phase_steps;
+  const remaining = phase ? phase - (f.tick % phase) : 0;
+  const chosen = f.swimmers.find((s) => s.id === f.selected);
+  function placeAhead() {
+    if (!chosen || !placing) return;
+    for (const distance of [Math.min(24, f.sight * 0.6), 12, 5, 2]) {
+      const x = chosen.pos[0] + Math.cos(chosen.heading) * distance;
+      const y = chosen.pos[1] + Math.sin(chosen.heading) * distance;
+      if (
+        x < 0 ||
+        x > f.width ||
+        y < 0 ||
+        y > f.height ||
+        f.rocks.some(([a, b, r]) => Math.hypot(x - a, y - b) < r + 6)
+      )
+        continue;
+      send("place", { point: [x, y], food_kind: placing });
+      return;
+    }
+    update({ error: "No room ahead. Click open water to place food." });
+  }
+  useEffect(() => {
+    document.title = "EvoLab · " + habitats[env][0];
+  }, [env]);
   useEffect(() => {
     const view = host.current!;
     const task = import("./pond").then(({ mountPond }) => mountPond(view));
@@ -158,6 +164,7 @@ function Pond({ frame: f }: { frame: Frame }) {
       }),
     );
     const escape = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         setLarge(false);
         update({ placing: false });
@@ -178,14 +185,51 @@ function Pond({ frame: f }: { frame: Frame }) {
       }
       ref={host}
     >
-      <div className="hud name">
-        <Waves /> Open Pond
+      <div className="world-tools">
+        <button
+          className="hud name"
+          onClick={onSetup}
+          title="Change environment"
+        >
+          <Waves /> {habitats[env][0]} <ChevronDown />
+        </button>
+        <button
+          className="hud conditions-link"
+          onClick={onConditions}
+          title="Set experiment conditions"
+        >
+          Conditions{count > 0 && " · " + count}
+        </button>
       </div>
+      {(env === "seasonal" || phase > 0) && !placing && (
+        <div className="hud season">
+          {phase > 0 && (
+            <span>
+              {f.night ? "Night" : "Day"} · {remaining}{" "}
+              {remaining === 1 ? "step" : "steps"} left
+            </span>
+          )}
+          {env === "seasonal" && (
+            <>
+              Season {f.season} · {f.remaining}{" "}
+              {f.remaining === 1 ? "step" : "steps"} left
+              <button
+                onClick={() => send("season")}
+                title="Start the next season now"
+              >
+                Swap values
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="hud tools">
         <button
           title="Place food"
-          aria-pressed={placing}
-          onClick={() => update({ placing: !placing })}
+          aria-pressed={!!placing}
+          onClick={() =>
+            update({ placing: placing ? false : "algae", senses: true })
+          }
         >
           <Sprout />
         </button>
@@ -211,12 +255,48 @@ function Pond({ frame: f }: { frame: Frame }) {
         </button>
       </div>
       {placing && (
-        <button
-          className="hud prompt"
-          onClick={() => update({ placing: false })}
-        >
-          Click the pond to place food <X />
-        </button>
+        <div className="hud prompt">
+          Click water
+          <button
+            aria-pressed={placing === "algae"}
+            onClick={() => update({ placing: "algae" })}
+          >
+            <img src="/algae.svg" alt="" />
+            Algae
+          </button>
+          {env !== "pond" && (
+            <button
+              aria-pressed={placing === "spores"}
+              onClick={() => update({ placing: "spores" })}
+            >
+              <img src="/spores.svg" alt="" />
+              Spores
+            </button>
+          )}
+          {f.settings.poison_rate > 0 && (
+            <button
+              aria-pressed={placing === "poison"}
+              onClick={() => update({ placing: "poison" })}
+            >
+              <img src="/poison.svg" alt="" />
+              Poison
+            </button>
+          )}
+          {chosen && (
+            <button
+              onClick={placeAhead}
+              title="Place food in front of the selected swimmer"
+            >
+              In front of #{chosen.id}
+            </button>
+          )}
+          <button
+            title="Finish placing food"
+            onClick={() => update({ placing: false })}
+          >
+            <X />
+          </button>
+        </div>
       )}
       {!f.swimmers.length && !placing && (
         <button className="hud prompt" onClick={() => send("add")}>
@@ -233,9 +313,20 @@ function Pond({ frame: f }: { frame: Frame }) {
           Instinct
         </span>
         <span>
-          <i className="food" />
-          Food
+          <img src="/algae.svg" alt="" /> Algae +{f.food_values.algae}
         </span>
+        {env !== "pond" && (
+          <span>
+            <img src="/spores.svg" alt="" />
+            Spores +{f.food_values.spores}
+          </span>
+        )}
+        {f.settings.poison_rate > 0 && (
+          <span>
+            <img src="/poison.svg" alt="" />
+            Poison {f.food_values.poison}
+          </span>
+        )}
       </div>
       <div className="hud zoom">
         <button
@@ -392,14 +483,50 @@ function Analytics({ frame: f }: { frame: Frame }) {
           Deaths<b>{m.deaths}</b>
         </span>
         <span>
-          Meals<b>{m.meals}</b>
+          {f.settings.poison_rate > 0 ? (
+            <>
+              Meals / toxic
+              <b>
+                {m.meals} / {m.poison_meals}
+              </b>
+            </>
+          ) : f.settings.environment === "pond" ? (
+            <>
+              Meals<b>{m.meals}</b>
+            </>
+          ) : (
+            <>
+              Algae / spores eaten
+              <b>
+                {m.meals - m.spore_meals} / {m.spore_meals}
+              </b>
+            </>
+          )}
         </span>
       </div>
     </footer>
   );
 }
 
-function ResetForm({ frame, close }: { frame: Frame; close: () => void }) {
+function ResetForm({
+  frame,
+  close,
+  showConditions,
+}: {
+  frame: Frame;
+  close: () => void;
+  showConditions: boolean;
+}) {
+  const [options, setOptions] = useState(showConditions);
+  const { poison_rate, food_speed, phase_steps, memory, evolve_sensors } =
+    frame.settings;
+  const [conditions, change] = useState<Conditions>({
+    poison_rate,
+    food_speed,
+    phase_steps,
+    memory,
+    evolve_sensors,
+  });
   const [adaptive, setAdaptive] = useState(
     String(frame.settings.initial_adaptive),
   );
@@ -416,6 +543,14 @@ function ResetForm({ frame, close }: { frame: Frame; close: () => void }) {
         const data = new FormData(event.currentTarget);
         send("reset", {
           changes: {
+            ...conditions,
+            environment: data.get("environment"),
+            rock_count: Number(
+              data.get("rock_count") ?? frame.settings.rock_count,
+            ),
+            season_steps: Number(
+              data.get("season_steps") ?? frame.settings.season_steps,
+            ),
             initial_adaptive: Number(adaptive),
             initial_instinct: Number(instinct),
             seed: Number(data.get("seed")),
@@ -425,78 +560,97 @@ function ResetForm({ frame, close }: { frame: Frame; close: () => void }) {
       }}
     >
       <h2>Reset experiment</h2>
-      <p>
-        Replace the pond and its history. Keep the current environment, costs
-        and playback settings.
-      </p>
-      <div className="start-total">
-        Starting population
-        <output aria-live="polite" className={overLimit ? "over-limit" : ""}>
-          {total} / {frame.capacity}
-        </output>
+      <div className="setup-tabs">
+        <button
+          type="button"
+          aria-pressed={!options}
+          onClick={() => setOptions(false)}
+        >
+          Habitat and population
+        </button>
+        <button
+          type="button"
+          aria-pressed={options}
+          onClick={() => setOptions(true)}
+        >
+          Conditions · {conditionCount(conditions)}
+        </button>
       </div>
-      <div className="start-fields">
-        <label className="adaptive">
-          Adaptive
+      <div hidden={!options} onInvalidCapture={() => setOptions(true)}>
+        <ConditionsForm settings={conditions} change={change} />
+      </div>
+      <div hidden={options} onInvalidCapture={() => setOptions(false)}>
+        <HabitatPicker frame={frame} />
+        <div className="start-total">
+          Starting population
+          <output aria-live="polite" className={overLimit ? "over-limit" : ""}>
+            {total} / {frame.capacity}
+          </output>
+        </div>
+        <div className="start-fields">
+          <label className="adaptive">
+            Adaptive
+            <input
+              type="number"
+              min="0"
+              max={frame.capacity}
+              required
+              value={adaptive}
+              onChange={(e) => setAdaptive(e.target.value)}
+            />
+          </label>
+          <label className="instinct">
+            Instinct
+            <input
+              type="number"
+              min="0"
+              max={frame.capacity}
+              required
+              value={instinct}
+              onChange={(e) => setInstinct(e.target.value)}
+            />
+          </label>
+        </div>
+        {overLimit && (
+          <p role="alert" className="over-limit">
+            Reduce the total to {frame.capacity} or fewer swimmers.
+          </p>
+        )}
+        <div className="presets">
+          {(
+            [
+              ["9 + 9", 9, 9],
+              ["One adaptive", 1, 0],
+              ["One instinct", 0, 1],
+              ["Empty", 0, 0],
+            ] as const
+          ).map(([label, a, i]) => (
+            <button
+              type="button"
+              key={label}
+              onClick={() => {
+                setAdaptive(String(a));
+                setInstinct(String(i));
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label>
+          Random seed
           <input
+            name="seed"
             type="number"
             min="0"
-            max={frame.capacity}
+            max="4294967295"
             required
-            value={adaptive}
-            onChange={(e) => setAdaptive(e.target.value)}
-          />
-        </label>
-        <label className="instinct">
-          Instinct
-          <input
-            type="number"
-            min="0"
-            max={frame.capacity}
-            required
-            value={instinct}
-            onChange={(e) => setInstinct(e.target.value)}
+            defaultValue={frame.settings.seed}
           />
         </label>
       </div>
-      {overLimit && (
-        <p role="alert" className="over-limit">
-          Reduce the total to {frame.capacity} or fewer swimmers.
-        </p>
-      )}
-      <div className="presets">
-        {(
-          [
-            ["9 + 9", 9, 9],
-            ["One adaptive", 1, 0],
-            ["One instinct", 0, 1],
-            ["Empty", 0, 0],
-          ] as const
-        ).map(([label, a, i]) => (
-          <button
-            type="button"
-            key={label}
-            onClick={() => {
-              setAdaptive(String(a));
-              setInstinct(String(i));
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <label>
-        Random seed
-        <input
-          name="seed"
-          type="number"
-          min="0"
-          max="4294967295"
-          required
-          defaultValue={frame.settings.seed}
-        />
-      </label>
       <div className="form-actions">
+        <small>Replaces the current pond and history.</small>
         <button type="button" onClick={close}>
           Cancel
         </button>
@@ -508,7 +662,7 @@ function ResetForm({ frame, close }: { frame: Frame; close: () => void }) {
   );
 }
 
-type Modal = "reset" | "help" | null;
+type Modal = "reset" | "conditions" | "help" | null;
 function Header({
   frame: f,
   modal,
@@ -595,7 +749,11 @@ function Header({
           }}
         />
       </div>
-      <dialog ref={dialog} onClose={() => setModal(null)}>
+      <dialog
+        className={modal === "reset" || modal === "conditions" ? "setup" : ""}
+        ref={dialog}
+        onClose={() => setModal(null)}
+      >
         <button
           className="close"
           title="Close"
@@ -603,21 +761,48 @@ function Header({
         >
           <X />
         </button>
-        {modal === "reset" ? (
-          <ResetForm frame={f} close={() => dialog.current?.close()} />
+        {modal === "reset" || modal === "conditions" ? (
+          <ResetForm
+            frame={f}
+            showConditions={modal === "conditions"}
+            close={() => dialog.current?.close()}
+          />
         ) : (
           <>
-            <h2>Open Pond</h2>
+            <h2>{habitats[f.settings.environment][0]}</h2>
             <p>
-              Each swimmer uses a tiny neural network to turn, swim and eat.
-              Both types pass mutated weights to offspring. Adaptive swimmers
-              also update their motor weights after a meal and pay the learning
-              cost.
+              {habitats[f.settings.environment][1]} Click the habitat name to
+              change worlds.
             </p>
             <p>
-              Click a swimmer to inspect it. Pause, mute a neuron or place food
-              with the sprout tool. The diagram previews the next decision
-              before exploration noise. Brighter nodes show stronger activity.
+              A neural network chooses turns, thrust and eating attempts.
+              Swimmers start with a bias toward eating and explore with random
+              noise. The world handles collisions. No rule steers them toward
+              food.
+            </p>
+            <p>
+              The brain receives directional signals for food and, in
+              Archipelago, rocks. L, F and R mean left, front and right. The
+              energy values shown in the legend are hidden from the brain.
+            </p>
+            <p>
+              Adaptive swimmers reinforce recent actions after a meal in
+              proportion to its food value and pay the learning cost. Instinct
+              weights stay fixed. Both pass mutated starting weights to
+              offspring.
+            </p>
+            <p>
+              Pause, select a swimmer and click the sprout. Choose a food and
+              click In front of # or click the water. The Inspector compares
+              outputs before and after each change. Click a middle neuron to
+              mute it, then advance one step. Motion, regrowth and exploration
+              can change the action taken.
+            </p>
+            <p>
+              Conditions can add moving food, night, memory and evolving sight.
+              Tox shows a distinct food signal. Eating poison costs 18 energy
+              and reverses the direction of an Adaptive update. Mem shows recent
+              food intensity across all food types.
             </p>
             <p>
               One second at 1× is 20 steps. Energy pays for living, squared
@@ -645,7 +830,7 @@ function App() {
   if (offline)
     return (
       <div className="message">
-        Connection lost.{" "}
+        {error || "Connection lost."}{" "}
         <button className="primary" onClick={connect}>
           Start a new pond
         </button>
@@ -657,7 +842,11 @@ function App() {
       <Header frame={frame} modal={modal} setModal={setModal} />
       <div className="workspace">
         <Controls frame={frame} onSetup={() => setModal("reset")} />
-        <Pond frame={frame} />
+        <Pond
+          frame={frame}
+          onSetup={() => setModal("reset")}
+          onConditions={() => setModal("conditions")}
+        />
         <Inspector frame={frame} />
         <Analytics frame={frame} />
       </div>

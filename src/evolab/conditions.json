@@ -1,0 +1,27 @@
+{
+  "poison_rate": {
+    "label": "Poisonous food",
+    "effect": "Fraction of new food that is toxic. Each toxic meal costs 18 energy and gives Adaptive swimmers a negative reward.",
+    "selection": "Swimmers that learn or inherit a tendency to skip toxic meals may leave more offspring."
+  },
+  "phase_steps": {
+    "label": "Day and night",
+    "effect": "Steps per phase. Night reduces all visual ranges to 35%. Zero keeps daylight.",
+    "selection": "Shorter sight can favor close searches or using recent observations."
+  },
+  "food_speed": {
+    "label": "Moving food",
+    "effect": "Independent motion in units per step. Food reflects from walls and rocks. Zero leaves only the local current.",
+    "selection": "Movement can favor anticipation. Swimmers receive no velocity signal."
+  },
+  "memory": {
+    "label": "Short-term memory",
+    "effect": "Both types get three fading traces of recent food signals. Each step retains 90% of the previous trace.",
+    "selection": "Swimmers may evolve to use changes in signals to track food. Newborns start with empty traces."
+  },
+  "evolve_sensors": {
+    "label": "Sensor evolution",
+    "effect": "Offspring inherit and mutate sight range and side sensor angles. Longer sight costs more energy each step.",
+    "selection": "Longer range may help find food. Shorter range saves energy. The mutation slider controls variation at birth."
+  }
+}
