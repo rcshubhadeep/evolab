@@ -275,7 +275,7 @@ export async function mountPond(host: HTMLDivElement) {
       return;
     previous = state;
     const env = frame.settings.environment;
-    const autumn = env === "seasonal" && frame.season % 2 === 0;
+    const autumn = (env === "seasonal" || env === "arena") && frame.season % 2 === 0;
     const key = env + ":" + frame.rocks.length;
     if (key !== bedKey) {
       for (const texture of seabeds.values()) texture.destroy(true);

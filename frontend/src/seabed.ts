@@ -35,6 +35,11 @@ const palettes: Record<Environment | "autumn", Palette> = {
     [20, 49, 85],
     [62, 112, 142],
   ],
+  arena: [
+    [7, 19, 36],
+    [18, 56, 74],
+    [48, 128, 122],
+  ],
 };
 
 // Repeatable, smooth value noise. It never consumes the engine's random stream.
@@ -100,7 +105,7 @@ export function drawSeabed(
   const [deep, mid, shelf] = palettes[autumn ? "autumn" : env];
   const radius = banks(w, h, rocks);
   const relief = new Float32Array(w * h);
-  const arch = env === "archipelago",
+  const arch = env === "archipelago" || env === "arena",
     tide = env === "tidal",
     lagoon = env === "seasonal";
   for (let j = 0; j < h; j++) {

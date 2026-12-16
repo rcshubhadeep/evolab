@@ -13,19 +13,73 @@ uv run evolab explain --config configs/pond.json
 uv run evolab explain predictive.discount
 ```
 
-## 1. Presets and brain designs
+## 1. Difficulty modes, presets and no-code custom presets
 
-| Preset | JSON file | `environment` | Highlights |
+Every shipped configuration in `configs/` is classified into one of three
+difficulty modes (`easy`, `medium`, `hard`) in
+[`src/evolab/presets.json`](../src/evolab/presets.json). The same catalog powers
+the browser **Presets & conditions** modal, `evolab presets`, `--preset`,
+WebSocket frames (`frame["presets"]`), and the Python helpers
+(`list_presets`, `get_preset`, `preset_settings`).
+
+### Easy mode — forgiving energy budgets and steadier worlds
+
+| Preset ID | Name | `environment` | Highlights |
 | --- | --- | --- | --- |
-| Open Pond | [pond.json](../configs/pond.json) | `pond` | 6 of each built-in type (`[8]` tanh), single algae food. |
-| Archipelago | [archipelago.json](../configs/archipelago.json) | `archipelago` | 9 rocky islands (`rock_count` 1–12) occlude food and add 3 bank sensors. |
-| Seasonal Lagoon | [seasonal.json](../configs/seasonal.json) | `seasonal` | Algae and spores swap energy values every 500 steps (`season_steps` 20–10000). |
-| Veil Basin | [Normal](../configs/veil.json) · [10×](../configs/veil-10x.json) | `veil` | Identical algae, hidden toxicity and private meal memory. [Trials and frozen control](veil-trials/README.md). |
-| Tidal Channel | [tidal.json](../configs/tidal.json) | `tidal` | Eastward current (`current_speed` 0–3) wrapping horizontally. |
-| Veil Basin 10× with lower costs | [veil-10x-low-cost.json](../configs/veil-10x-low-cost.json) | `veil` | 24 founders, smaller learning updates, 30 signs and lower energy costs. [Memory and survival trials](memory-trials/README.md). |
-| All conditions | [conditions.json](../configs/conditions.json) | `pond` | Poison, day/night, moving food, short-term memory, and sensor evolution enabled. |
-| Deep Predictive | [predictive.json](../configs/predictive.json) | `seasonal` | 12 Predictive swimmers with `[16, 16]` ReLU brains in Seasonal Lagoon. |
-| Hybrid vs. Specialists | [hybrid.json](../configs/hybrid.json) | `seasonal` | 12 dual-pathway Hybrids (`[8]` Instinct + `[12]` ReLU Predictive, evolvable $\beta$) competing with Instinct and Predictive in Seasonal Lagoon + poison. |
+| `pond` | [Open Pond](../configs/pond.json) | `pond` | Open water, algae only, 6 sensors and baseline costs. Clean starting benchmark. |
+| `seasonal-moderate` | [Seasonal Lagoon · Moderate](../configs/seasonal-moderate.json) | `seasonal` | Algae and spores swap every 500 steps with faster regrowth and moderate brain costs. |
+| `signals` | [Seasonal Lagoon · Signals](../configs/signals.json) | `seasonal` | Moderate Seasonal Lagoon with three free communication signs plus silence. |
+| `night-reef-low-cost` | [Night Reef · Lower Costs](../configs/night-reef-low-cost.json) | `archipelago` | Archipelago with 15% poison, day/night cycles and 16-unit ReLU brains under reduced costs. |
+| `veil-10x-low-cost` | [Veil Basin · 10× Lower Costs](../configs/veil-10x-low-cost.json) | `veil` | 24 founders, 80+40 networks, 30 signs, meal memory, 0.1× update rates and lower energy costs. [Memory & survival trials](memory-trials/README.md) · [96-trial factorial](veil-factorial/README.md). |
+
+### Medium mode — balanced selection pressure
+
+| Preset ID | Name | `environment` | Highlights |
+| --- | --- | --- | --- |
+| `archipelago` | [Archipelago](../configs/archipelago.json) | `archipelago` | 9 rocky islands (`rock_count` 1–12) occlude food and add 3 bank sensors. |
+| `seasonal` | [Seasonal Lagoon](../configs/seasonal.json) | `seasonal` | Algae and spores swap energy values every 500 steps at standard baseline costs. |
+| `tidal` | [Tidal Channel](../configs/tidal.json) | `tidal` | Eastward current (`current_speed` 0–3) wrapping horizontally. |
+| `predictive` | [Deep Predictive](../configs/predictive.json) | `seasonal` | 12 Predictive swimmers with `[16, 16]` ReLU brains in Seasonal Lagoon. |
+| `hybrid` | [Hybrid vs. Specialists](../configs/hybrid.json) | `seasonal` | 12 dual-pathway Hybrids (`[8]` Instinct + `[12]` ReLU Predictive, evolvable $\beta$) competing with Instinct and Predictive under seasonal swaps and poison. |
+| `veil` | [Veil Basin](../configs/veil.json) | `veil` | Identical algae, hidden toxicity shifting every 500 steps, meal memory and 3 free signs. [Trials and frozen control](veil-trials/README.md). |
+
+### Hard mode — harsh conditions, tight budgets or demanding 10× networks
+
+| Preset ID | Name | `environment` | Highlights |
+| --- | --- | --- | --- |
+| `conditions` | [All Conditions](../configs/conditions.json) | `pond` | Poison, day/night, moving food, short-term memory and sensor evolution together. |
+| `night-reef` | [Night Reef](../configs/night-reef.json) | `archipelago` | Archipelago with 15% poison, 200-step day/night cycles and 16-unit ReLU brains at full costs. |
+| `signals-10x` | [Seasonal Lagoon · 10× Signals](../configs/signals-10x.json) | `seasonal` | Four founders with 80-unit layers and 30 free signs plus silence at standard costs. |
+| `veil-10x` | [Veil Basin · 10×](../configs/veil-10x.json) | `veil` | Four founders, 80+40 pathways, hidden toxic bloom and 30 signs at full costs and update rates. |
+
+### Adding your own presets without writing code
+
+1. **Drop JSON files into `presets/`** (auto-discovered from your working directory)
+   or pass `--presets-dir path/to/folder` to `evolab presets`, `run`, `inspect`,
+   `explain`, or `serve`.
+   - Place plain `Settings` JSON inside `presets/easy/`, `presets/medium/`, or
+     `presets/hard/` to assign its mode automatically from the folder name.
+   - Or place a wrapped preset file anywhere in `presets/`:
+
+```json
+{
+  "id": "storm-channel",
+  "name": "Storm Channel",
+  "mode": "hard",
+  "summary": "Fast eastward current with 20% poison.",
+  "settings": {
+    "environment": "tidal",
+    "current_speed": 2.4,
+    "poison_rate": 0.2
+  }
+}
+```
+
+2. **Save or import directly in the browser**: open **Presets & conditions**,
+   tune the **Habitat** or **Conditions** tabs (or your current pond), and click
+   **Save current** to add it to `Easy`, `Medium`, or `Hard` mode right away or
+   **Download JSON** to drop it into `presets/`. Use **Import JSON** to load any
+   wrapped preset or plain `Settings` JSON file.
 
 Presets can omit any field — omitted fields inherit defaults from
 [Settings](../src/evolab/world.py) via deep merge:
@@ -43,8 +97,22 @@ Presets can omit any field — omitted fields inherit defaults from
 
 ## 2. Headless CLI
 
+List built-in and custom presets grouped by mode, or launch any preset directly
+with `--preset`:
+
+```sh
+uv run evolab presets
+uv run evolab presets --mode hard --json
+uv run evolab presets --presets-dir ./my-presets
+uv run evolab run --preset veil-10x-low-cost --steps 500
+uv run evolab inspect --preset predictive --steps 10
+uv run evolab explain --preset night-reef
+```
+
 `evolab run` prints one JSON metrics object. `evolab inspect` prints a
 creature's governing equations and live terms (or JSON with `--json`).
+`--config` accepts either a plain `Settings` JSON file or a wrapped preset JSON
+exported from the browser.
 
 ```sh
 uv run evolab run --config configs/pond.json --steps 100
@@ -81,11 +149,11 @@ uv run evolab inspect --plugin examples/custom_brain.py --load custom.json --id 
 
 ## 3. WebSocket API
 
-Start the local server (optionally loading one or more Python brain plugins):
+Start the local server (optionally loading Python brain plugins or extra preset folders):
 
 ```sh
 uv run evolab serve --port 8000
-uv run evolab serve --port 8000 --plugin examples/custom_brain.py
+uv run evolab serve --port 8000 --plugin examples/custom_brain.py --presets-dir ./my-presets
 ```
 
 In another terminal, run the [example client](../examples/ws_run.py):
@@ -102,6 +170,8 @@ instead. This is useful when switching from a 10× run to a standard preset.
 
 | Action | Message |
 | --- | --- |
+| Reset to a named preset | `{"op":"reset","preset":"veil-10x-low-cost","changes":{"seed":7}}` |
+| Register a no-code preset for this session | `{"op":"register_preset","preset_data":{"name":"Calm Reef","mode":"easy","summary":"Low-cost reef","settings":{"environment":"archipelago","living":0.02}}}` |
 | Reset to a habitat | `{"op":"reset","changes":{"environment":"archipelago","rock_count":8}}` |
 | Configure Predictive brain | `{"op":"reset","changes":{"predictive":{"count":12,"hidden":[16,16],"activation":"relu"}}}` |
 | Freeze lifetime updates on reset | `{"op":"reset","changes":{"frozen":true}}` |
@@ -118,7 +188,8 @@ instead. This is useful when switching from a 10× run to a standard preset.
 | Export snapshot | `{"op":"save"}` |
 | Load snapshot | `{"op":"load","snapshot":{...}}` |
 
-Frames include `tick`, `paused`, `settings`, `registered_brains`, `metrics`,
+Frames include `tick`, `paused`, `settings`, `presets` (every Easy / Medium /
+Hard preset available in the session), `registered_brains`, `metrics`,
 `swimmers`, `rocks`, `food`, `food_types`, `food_values`, `brain` (multi-layer
 activations and up to 160 strongest connections per layer), and `equations`
 (sections and live term glossary).
@@ -126,14 +197,14 @@ activations and up to 160 strongest connections per layer), and `equations`
 ## 4. Python API
 
 ```python
-from pathlib import Path
-import json
-from evolab import Settings, World
+from evolab import World, list_presets, preset_settings
 
-for name in ("pond", "archipelago", "seasonal", "tidal", "veil", "veil-10x", "predictive"):
-    raw = json.loads((Path("configs") / f"{name}.json").read_text())
-    world = World(Settings().merge(raw))
-    print(name, world.run(100))
+for preset in list_presets("easy"):
+    world = World(preset.to_settings())
+    print(preset.mode, preset.id, world.run(100))
+
+world = World(preset_settings("veil-10x-low-cost", changes={"seed": 7}))
+print(world.run(100))
 ```
 
 Inspect equations or mute neurons directly in Python:

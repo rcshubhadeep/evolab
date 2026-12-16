@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .brains import MAX_LAYERS, MAX_UNITS, CustomBrain
 from .habitats import CAP, HEIGHT, SIGHT, WIDTH, FoodKind, clear
+from .presets import load_catalog
 from .world import Point, Settings, World
 
 
@@ -35,10 +36,13 @@ class Command(BaseModel):
         "load",
         "report",
         "compare_signals",
+        "register_preset",
     ]
     angel: Literal["Solal", "Malyavan"] = "Solal"
     steps: int = Field(default=100, ge=1, le=500)
     fresh: bool = False
+    preset: str | None = None
+    preset_data: dict = Field(default_factory=dict)
     speed: Literal[1, 2, 5, 10] = 1
     kind: str = "predictive"
     id: int = 1
@@ -52,7 +56,7 @@ class Command(BaseModel):
 
 def _default_selected(world: World) -> int | None:
     swimmers = world.state.swimmers
-    for preferred in ("hybrid", "predictive", "adaptive"):
+    for preferred in ("apex", "hybrid", "predictive", "adaptive"):
         match = next((s.id for s in swimmers if s.kind == preferred), None)
         if match is not None:
             return match
@@ -60,8 +64,14 @@ def _default_selected(world: World) -> int | None:
 
 
 class Lab:
-    def __init__(self, device: str = "cpu", brains: dict[str, type[CustomBrain]] | None = None):
+    def __init__(
+        self,
+        device: str = "cpu",
+        brains: dict[str, type[CustomBrain]] | None = None,
+        preset_dirs: list[Path | str] | None = None,
+    ):
         self.brains = brains
+        self.presets = load_catalog(preset_dirs)
         self.world = World(device=device, brains=brains)
         self.speed = 1
         self.paused = False
@@ -120,7 +130,10 @@ class Lab:
                     self.world = World(settings, device=world.device, brains=self.brains)
                     self.paused = True
                 elif cmd.op == "reset":
-                    settings = (Settings() if cmd.fresh else state.settings).merge(cmd.changes)
+                    if cmd.preset:
+                        settings = self.presets.get(cmd.preset).to_settings(cmd.changes)
+                    else:
+                        settings = (Settings() if cmd.fresh else state.settings).merge(cmd.changes)
                     self.world = World(settings, device=world.device, brains=self.brains)
                 else:
                     self.world = World.restore(cmd.snapshot, world.device, brains=self.brains)
@@ -138,6 +151,8 @@ class Lab:
             case "report":
                 requested = cmd.id if "id" in cmd.model_fields_set else self.selected
                 return {"report": world.report(requested)}
+            case "register_preset":
+                self.presets.register(cmd.preset_data)
 
     def frame(self):
         state = self.world.state
@@ -158,6 +173,7 @@ class Lab:
             "night": self.world.night,
             "capacity": CAP,
             "settings": state.settings.model_dump(),
+            "presets": [p.model_dump() for p in self.presets.list()],
             "registered_brains": sorted(self.world.brains),
             "metrics": self.world.metrics(),
             "food": [f.pos for f in state.food],
@@ -175,16 +191,21 @@ class Lab:
             "selected": self.selected,
             "brain": self.world.inspect(chosen) if chosen else None,
             "equations": self.world.equations(chosen) if chosen else None,
+            "apex": self.world.apex_telemetry(),
         }
 
 
-def create_app(device: str = "cpu", brains: dict[str, type[CustomBrain]] | None = None):
+def create_app(
+    device: str = "cpu",
+    brains: dict[str, type[CustomBrain]] | None = None,
+    preset_dirs: list[Path | str] | None = None,
+):
     app = FastAPI()
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket):
         await ws.accept()
-        lab = Lab(device, brains=brains)
+        lab = Lab(device, brains=brains, preset_dirs=preset_dirs)
         clock = asyncio.get_running_loop().time
         deadline = clock() + 0.05
         try:

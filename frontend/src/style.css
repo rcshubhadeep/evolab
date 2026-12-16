@@ -388,8 +388,11 @@ input[type="range"]::-moz-range-thumb {
   min-width: 26px;
   padding: 0;
 }
+.apex {
+  color: #0d7c58;
+}
 .hybrid {
-  color: #13734a;
+  color: #b8236b;
 }
 .predictive {
   color: #6243c2;
@@ -400,9 +403,13 @@ input[type="range"]::-moz-range-thumb {
 .instinct {
   color: #a0481d;
 }
+.avatar svg.apex,
+.pond .apex {
+  color: #34f5a8;
+}
 .avatar svg.hybrid,
 .pond .hybrid {
-  color: #4ef0a8;
+  color: #ff70b8;
 }
 .avatar svg.predictive,
 .pond .predictive {
@@ -2007,10 +2014,10 @@ dialog.brain-studio {
   gap: 4px;
   font-size: 11.5px;
   padding: 4px 6px;
-  background: #edf8f2;
-  border: 1px solid #b5dfc8;
+  background: #fdf0f6;
+  border: 1px solid #ebb8d1;
   border-radius: 4px;
-  color: #135c3b;
+  color: #8f1a52;
 }
 .pathway-map-label {
   font-size: 11px;
@@ -2028,4 +2035,411 @@ dialog.brain-studio {
   .designer-btn span {
     display: none;
   }
+}
+
+/* Easy / Medium / Hard Presets Catalog & No-Code Preset Creator */
+dialog.presets-modal {
+  width: min(780px, 95vw);
+}
+.preset-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.preset-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.preset-actions {
+  display: flex;
+  gap: 6px;
+}
+.preset-actions button {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  font-size: 11.5px;
+  gap: 5px;
+}
+.preset-actions button .lucide {
+  width: 14px;
+  height: 14px;
+}
+.mode-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 5px;
+}
+.mode-dot.mode-easy {
+  background: #1a8a5b;
+}
+.mode-dot.mode-medium {
+  background: #c77d19;
+}
+.mode-dot.mode-hard {
+  background: #bd3535;
+}
+.preset-creator {
+  background: #ffffff;
+  border: 1px solid #a8bfd2;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.preset-creator label {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 550;
+}
+.preset-creator input,
+.preset-creator select {
+  padding: 6px 8px;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+.preset-creator-row {
+  display: grid;
+  grid-template-columns: 1fr 140px;
+  gap: 10px;
+}
+.preset-creator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.preset-creator-actions small {
+  margin-right: auto;
+  font-size: 11px;
+}
+.preset-creator-actions button {
+  height: 28px;
+  font-size: 11.5px;
+  border: 1px solid var(--line);
+  padding: 0 10px;
+}
+.preset-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 48dvh;
+  overflow: auto;
+  padding-right: 2px;
+}
+.preset-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.preset-group-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mode-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.mode-badge.mode-easy {
+  background: #e2f5ec;
+  color: #136140;
+}
+.mode-badge.mode-medium {
+  background: #fcf1df;
+  color: #8c5308;
+}
+.mode-badge.mode-hard {
+  background: #fbe6e6;
+  color: #8f2222;
+}
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  height: auto;
+  padding: 9px 10px;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  border-radius: 6px;
+  font-weight: 400;
+}
+.preset-card:enabled:hover {
+  border-color: #93acc2;
+  background: #f9fbfd;
+}
+.preset-card[aria-pressed="true"] {
+  border-color: var(--sea);
+  background: #eaf4fb;
+  color: var(--ink);
+}
+.preset-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+.preset-card-top strong {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.preset-env {
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.preset-card small {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.preset-source {
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #e8eef5;
+  color: #2f4b66;
+}
+.setup-footer-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.setup-footer-fields label {
+  margin: 0;
+}
+.seed-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.seed-inline input {
+  width: 110px;
+  margin: 0;
+  padding: 5px 7px;
+}
+.frozen-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.frozen-inline input {
+  width: auto;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .preset-grid,
+  .preset-creator-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Solo Apex Deep-RL Arena --- */
+.apex-knobs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.apex-knob.is-off > span:first-child {
+  opacity: 0.65;
+}
+.knob-off {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  background: var(--well);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.knob-on {
+  color: #0d7c58;
+  font-weight: 650;
+}
+.apex-toggle {
+  font-size: 12px;
+  padding: 5px 0 3px;
+  cursor: pointer;
+}
+.apex-toggle input {
+  width: auto;
+  margin: 0;
+}
+.apex-arch-toggle {
+  margin-top: 8px;
+}
+.apex-arch-box {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+  padding: 8px;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+}
+.apex-arch-box input[type="number"] {
+  width: 84px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12px;
+}
+.apex-arch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.apex-arch-chips button {
+  padding: 3px 7px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.apex-arch-chips button[aria-pressed="true"] {
+  background: #0d7c58;
+  border-color: #0d7c58;
+  color: #fff;
+}
+.apex-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 8px;
+}
+.apex-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.apex-grid > div {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--well);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.apex-grid span {
+  font-size: 10px;
+  color: var(--dim);
+}
+.apex-grid b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.apex-buffer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.apex-buffer b {
+  font-variant-numeric: tabular-nums;
+}
+.apex-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.apex-bar i {
+  display: block;
+  height: 100%;
+  background: #10b981;
+}
+.apex-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.apex-stats span {
+  display: flex;
+  flex-direction: column;
+}
+.apex-stats b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.apex-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.apex-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.apex-pills span {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
+}
+.apex-pills span.pos {
+  background: #e6f6ef;
+  color: #0d7c58;
+  border-color: #bfe8d6;
+}
+.apex-pills span.neg {
+  background: #fdeeee;
+  color: #a62b2b;
+  border-color: #f3c4c4;
+}
+.apex-curve {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.apex-spark {
+  width: 100%;
+  height: 58px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--well);
 }

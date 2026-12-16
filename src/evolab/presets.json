@@ -1,0 +1,98 @@
+[
+  {
+    "id": "pond",
+    "name": "Open Pond",
+    "mode": "easy",
+    "summary": "Open water, algae only, 6 sensors and baseline costs. Clean starting benchmark."
+  },
+  {
+    "id": "seasonal-moderate",
+    "name": "Seasonal Lagoon · Moderate",
+    "mode": "easy",
+    "summary": "Algae and spores swap values every 500 steps with faster regrowth and moderate brain costs."
+  },
+  {
+    "id": "signals",
+    "name": "Seasonal Lagoon · Signals",
+    "mode": "easy",
+    "summary": "Moderate Seasonal Lagoon with three free communication signs plus silence."
+  },
+  {
+    "id": "night-reef-low-cost",
+    "name": "Night Reef · Lower Costs",
+    "mode": "easy",
+    "summary": "Archipelago with 15% poison, day/night cycles and 16-unit ReLU brains under reduced energy costs."
+  },
+  {
+    "id": "veil-10x-low-cost",
+    "name": "Veil Basin · 10× Lower Costs",
+    "mode": "easy",
+    "summary": "24 founders, 80+40 networks, 30 signs, meal memory, 0.1× update rates and lower energy costs."
+  },
+  {
+    "id": "archipelago",
+    "name": "Archipelago",
+    "mode": "medium",
+    "summary": "Nine rocky islands block movement and hide food, adding three bank proximity rays."
+  },
+  {
+    "id": "seasonal",
+    "name": "Seasonal Lagoon",
+    "mode": "medium",
+    "summary": "Algae and spores swap energy values every 500 steps at standard baseline costs."
+  },
+  {
+    "id": "tidal",
+    "name": "Tidal Channel",
+    "mode": "medium",
+    "summary": "Eastward central current drifts food and swimmers and wraps horizontally."
+  },
+  {
+    "id": "predictive",
+    "name": "Deep Predictive",
+    "mode": "medium",
+    "summary": "12 Predictive swimmers with [16, 16] ReLU networks adapting across seasons."
+  },
+  {
+    "id": "hybrid",
+    "name": "Hybrid vs. Specialists",
+    "mode": "medium",
+    "summary": "12 dual-pathway Hybrids competing with Instinct and Predictive under seasonal swaps and poison."
+  },
+  {
+    "id": "veil",
+    "name": "Veil Basin",
+    "mode": "medium",
+    "summary": "Hidden toxic bloom shifting every 500 steps with meal memory and three free signs."
+  },
+  {
+    "id": "conditions",
+    "name": "All Conditions",
+    "mode": "hard",
+    "summary": "Poisonous food, day/night cycles, moving food, short-term memory and evolving sensors together."
+  },
+  {
+    "id": "night-reef",
+    "name": "Night Reef",
+    "mode": "hard",
+    "summary": "Archipelago with 15% poison, 200-step day/night cycles and 16-unit ReLU brains at full costs."
+  },
+  {
+    "id": "signals-10x",
+    "name": "Seasonal Lagoon · 10× Signals",
+    "mode": "hard",
+    "summary": "Four founders with 80-unit layers and 30 free signs plus silence at standard costs."
+  },
+  {
+    "id": "veil-10x",
+    "name": "Veil Basin · 10×",
+    "mode": "hard",
+    "summary": "Four founders, 80+40 pathways, hidden toxic bloom and 30 signs at full costs and update rates."
+  },
+  {
+    "id": "arena",
+    "name": "Apex Arena · Solo Deep RL",
+    "mode": "hard",
+    "summary": "One persistent SAC mind ([128, 128] + replay buffer) navigating islands, shifting seasons, poison, moving food and day/night with live reward knobs."
+  }
+]

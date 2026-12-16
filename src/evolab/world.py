@@ -11,6 +11,15 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_serializer, model_validator
 
 from . import evidence, signals
+from .apex import (
+    APEX_GUIDES,
+    APEX_LIVE_KEYS,
+    ENERGY_REWARD_SCALE,
+    NUM_COMPONENTS,
+    ApexBrain,
+    ApexConfig,
+    ApexRewardConfig,
+)
 from .brains import (
     BRAIN_REGISTRY,
     BUILTIN_KINDS,
@@ -59,6 +68,7 @@ Point = tuple[Annotated[float, Field(ge=0, le=WIDTH)], Annotated[float, Field(ge
 
 RESERVED_NAMES = {
     *BUILTIN_KINDS,
+    "apex",
     "tick",
     "energy",
     "births",
@@ -122,6 +132,7 @@ class Settings(Model):
     adaptive: AdaptiveConfig = Field(default_factory=AdaptiveConfig)
     predictive: PredictiveConfig = Field(default_factory=PredictiveConfig)
     hybrid: HybridConfig = Field(default_factory=HybridConfig)
+    apex: ApexConfig = Field(default_factory=ApexConfig)
     custom: dict[str, CustomConfig] = Field(default_factory=dict)
     food: int = Field(default=115, ge=0, le=300)
     regen: float = Field(default=3, ge=0, le=20)
@@ -165,6 +176,7 @@ class Settings(Model):
                     data[kind][key] = [v * 10 for v in data[kind][key]]
         for custom in data["custom"].values():
             custom["count"] = 0
+        data["apex"]["count"] = 0
         return Settings.model_validate(data)
 
     def allows(self, kind: FoodKind) -> bool:
@@ -181,7 +193,7 @@ class Settings(Model):
     @classmethod
     def explain_keys(cls) -> list[str]:
         """All valid parameter, condition and brain keys accepted by explain()."""
-        keys = [*PARAMETERS, *CONDITIONS, *BUILTIN_KINDS]
+        keys = [*PARAMETERS, *CONDITIONS, *BUILTIN_KINDS, "apex"]
         for kind, model_cls in (
             ("instinct", InstinctConfig),
             ("adaptive", AdaptiveConfig),
@@ -190,6 +202,8 @@ class Settings(Model):
         ):
             for field_name in model_cls.model_fields:
                 keys.append(f"{kind}.{field_name}")
+        for field_name in APEX_GUIDES:
+            keys.append(f"apex.{field_name}")
         return keys
 
     def explain(self, name: str | None = None) -> str:
@@ -245,17 +259,52 @@ class Settings(Model):
                 f"Over generations: {info['selection']}"
             )
 
+        def fmt_apex(field_name: str):
+            info = APEX_GUIDES[field_name]
+            is_live = field_name.split(".", 1)[0] in APEX_LIVE_KEYS
+            if field_name.startswith("rewards."):
+                sub_key = field_name.split(".", 1)[1]
+                value = getattr(self.apex.rewards, sub_key)
+                schema = ApexRewardConfig.model_json_schema()["properties"][sub_key]
+            else:
+                value = getattr(self.apex, field_name)
+                schema = ApexConfig.model_json_schema()["properties"][field_name]
+            if isinstance(value, bool):
+                setting = str(value).lower()
+                limits = "true or false"
+            elif isinstance(value, list):
+                setting = str(value)
+                limits = "1 to 4 layers of 16 to 512 units"
+            else:
+                setting = f"{value:g}"
+                lo = schema.get("minimum", schema.get("exclusiveMinimum"))
+                hi = schema.get("maximum")
+                limits = f"range {lo:g} to {hi:g}"
+            limits += ", live knob" if is_live else ", set at reset"
+            return (
+                f"apex.{field_name} = {setting}  (Apex · {info['label']}, {limits})\n"
+                f"{info['effect']}\n"
+                f"Effect: {info['selection']}"
+            )
+
         if name is None:
             for key in controls:
                 sections.append(fmt_top(key))
             for kind in BUILTIN_KINDS:
                 for field_name in type(getattr(self, kind)).model_fields:
                     sections.append(fmt_brain(kind, field_name))
+            for field_name in APEX_GUIDES:
+                sections.append(fmt_apex(field_name))
         elif name in controls:
             sections.append(fmt_top(name))
         elif name in BUILTIN_KINDS:
             for field_name in type(getattr(self, name)).model_fields:
                 sections.append(fmt_brain(name, field_name))
+        elif name == "apex":
+            for field_name in APEX_GUIDES:
+                sections.append(fmt_apex(field_name))
+        elif name.startswith("apex."):
+            sections.append(fmt_apex(name.split(".", 1)[1]))
         else:
             kind, field_name = name.split(".", 1)
             sections.append(fmt_brain(kind, field_name))
@@ -285,6 +334,7 @@ class Settings(Model):
             + self.adaptive.count
             + self.predictive.count
             + self.hybrid.count
+            + self.apex.count
             + sum(c.count for c in self.custom.values())
         )
         if total > CAP:
@@ -325,7 +375,7 @@ class Swimmer(BaseModel):
 
     @field_serializer("brain")
     def serialize_brain(self, brain: Brain) -> dict[str, Any]:
-        if isinstance(brain, (MLPBrain, HybridBrain)):
+        if isinstance(brain, (MLPBrain, HybridBrain, ApexBrain)):
             return brain.to_state()
         if isinstance(brain, CustomBrain):
             return {"custom": True, "state": brain.to_state()}
@@ -411,6 +461,20 @@ class State(Model):
                     or s.brain.learner.activation != hcfg.learner_activation
                 ):
                     raise ValueError("Invalid hybrid brain for settings")
+            elif s.kind == "apex":
+                acfg = self.settings.apex
+                if isinstance(s.brain, dict):
+                    s.brain = ApexBrain.from_state(
+                        s.brain,
+                        inputs=self.settings.inputs,
+                        cfg=acfg,
+                    )
+                elif not isinstance(s.brain, ApexBrain) or (
+                    s.brain.inputs != self.settings.inputs
+                    or s.brain.hidden != tuple(acfg.hidden)
+                    or s.brain.frame_stack != acfg.frame_stack
+                ):
+                    raise ValueError("Invalid Apex brain for settings")
             elif s.kind in self.settings.custom:
                 c_cfg = self.settings.custom[s.kind]
                 brain_name = c_cfg.brain or s.kind
@@ -493,6 +557,8 @@ class World:
                     self.add(kind, brain)
         for _ in range(settings.hybrid.count):
             self.add("hybrid")
+        for _ in range(settings.apex.count):
+            self.add("apex")
         for cname, c_cfg in settings.custom.items():
             for _ in range(c_cfg.count):
                 self.add(cname)
@@ -506,7 +572,7 @@ class World:
     def food_values(self):
         cfg = self.state.settings
         algae, spores = cfg.nutrition, cfg.spore_energy
-        if cfg.environment == "seasonal" and self.state.season % 2 == 0:
+        if cfg.environment in ("seasonal", "arena") and self.state.season % 2 == 0:
             algae, spores = spores, algae
         values = {"algae": algae, "spores": spores}
         if cfg.poison_rate:
@@ -528,7 +594,7 @@ class World:
         return (x / WIDTH - offset) % 1 < cfg.poison_rate
 
     def change_season(self):
-        if self.state.settings.environment not in ("seasonal", "veil"):
+        if self.state.settings.environment not in ("seasonal", "veil", "arena"):
             raise ValueError("This habitat has no seasons")
         self.state.season += 1
         self.state.season_age = 0
@@ -558,6 +624,9 @@ class World:
         world.brains = registry
         world.state = state
         world.device = device
+        for s in state.swimmers:
+            if isinstance(s.brain, ApexBrain):
+                s.brain.to(device)
         world.rng = np.random.default_rng(0)
         try:
             world.rng.bit_generator.state = state.random_state
@@ -571,7 +640,15 @@ class World:
         updated = old.merge(changes)
         if any(getattr(updated, key) != getattr(old, key) for key in RESET_ONLY_KEYS):
             raise ValueError("Reset to change the initial conditions")
+        if any(
+            getattr(updated.apex, key) != getattr(old.apex, key)
+            for key in ("count", "hidden", "frame_stack", "buffer_size")
+        ):
+            raise ValueError("Reset to change Apex network architecture or buffer size")
         state.settings = updated
+        for s in state.swimmers:
+            if isinstance(s.brain, ApexBrain):
+                s.brain.sync_lr(updated.apex.lr)
         del state.food[updated.food :]
         self.refill(max(0, updated.food - old.food))
 
@@ -622,6 +699,8 @@ class World:
             )  # type: ignore[arg-type]
         if kind == "hybrid":
             return HybridBrain.create(self.rng, cfg.inputs, cfg.hybrid, outputs=cfg.outputs)
+        if kind == "apex":
+            return ApexBrain.create(self.rng, cfg.inputs, cfg.apex, device=self.device)
         if kind in cfg.custom:
             c_cfg = cfg.custom[kind]
             brain_name = c_cfg.brain or kind
@@ -635,7 +714,7 @@ class World:
         state = self.state
         if len(state.swimmers) >= CAP:
             raise ValueError(f"Population limit reached ({CAP})")
-        if kind not in BUILTIN_KINDS and kind not in state.settings.custom:
+        if kind not in BUILTIN_KINDS and kind != "apex" and kind not in state.settings.custom:
             raise ValueError(f"Unknown swimmer kind {kind!r}")
         swimmer = Swimmer(
             id=state.next_id,
@@ -742,7 +821,7 @@ class World:
         """Read-only network inspection (consumes no randomness)."""
         index = self.state.swimmers.index(swimmer)
         inputs = self.observe()[index]
-        if isinstance(swimmer.brain, (MLPBrain, HybridBrain)):
+        if isinstance(swimmer.brain, (MLPBrain, HybridBrain, ApexBrain)):
             return swimmer.brain.inspect_dict(inputs, self.device)
         return swimmer.brain.inspect(inputs, device=self.device)
 
@@ -855,6 +934,8 @@ class World:
             )
         if isinstance(brain, HybridBrain):
             return self._hybrid_equations(swimmer, brain, info, energy_section, shared_terms)
+        if isinstance(brain, ApexBrain):
+            return self._apex_equations(swimmer, brain, info, energy_section, shared_terms)
 
         if not isinstance(brain, MLPBrain):
             swimmer_info = swimmer.model_dump(exclude={"brain"})
@@ -1338,6 +1419,118 @@ class World:
             "terms": terms,
         }
 
+    def _apex_equations(
+        self,
+        swimmer: Swimmer,
+        brain: ApexBrain,
+        info: dict[str, Any],
+        energy_section: dict[str, Any],
+        shared_terms: dict[str, dict[str, str]],
+    ) -> dict[str, Any]:
+        cfg = self.state.settings.apex
+        rw = cfg.rewards
+        active_terms: list[str] = []
+        if rw.energy != 0.0:
+            active_terms.append(f"{rw.energy:g} (ΔE / 10)")
+        if rw.death_penalty != 0.0:
+            active_terms.append(f"− {rw.death_penalty:g} d_die")
+        if rw.survival_bonus != 0.0:
+            active_terms.append(f"+ {rw.survival_bonus:g} 1_alive")
+        if rw.forage_shaping != 0.0:
+            active_terms.append(f"+ {rw.forage_shaping:g} (γ Φ(s') − Φ(s))")
+        if rw.novelty_bonus != 0.0:
+            active_terms.append(f"+ {rw.novelty_bonus:g} r_RND")
+        if rw.collision_penalty != 0.0:
+            active_terms.append(f"− {rw.collision_penalty:g} 1_hit")
+        if rw.effort_penalty != 0.0:
+            active_terms.append(f"− {rw.effort_penalty:g} e_act")
+        reward_expr = "r = " + (" ".join(active_terms) if active_terms else "0 (all knobs off)")
+
+        decision_lines = [
+            f"s_t = stack(o_{{t-{brain.frame_stack - 1}}}, …, o_t)  ({brain.state_dim} dims)",
+            "μ, log σ = π_θ(s_t)  (LayerNorm + SiLU)",
+            "a = tanh(μ + σ ⊙ ε),  Q(s, a) = min(Q₁, Q₂)",
+        ]
+        learning_lines = [
+            reward_expr,
+            "y = r + γ (1 − d) (min_j Q̄_j(s', a') − α log π(a' | s'))",
+            "L_Q = MSE(Q₁, y) + MSE(Q₂, y),  L_π = E[α log π(a | s) − min_j Q_j(s, a)]",
+            f"Replay: {brain.buffer.size}/{brain.buffer.capacity} · updates: {brain.updates} · episode {brain.episode}",
+        ]
+        terms: dict[str, dict[str, str]] = {
+            "s_t": {
+                "name": "Stacked state",
+                "meaning": "Concatenated recent sensor frames capturing motion and regime cues",
+                "value": f"{brain.frame_stack} × {brain.inputs} = {brain.state_dim}",
+            },
+            "a": {
+                "name": "Squashed action",
+                "meaning": "Continuous turn, thrust and eat command sampled from squashed Gaussian policy",
+                "value": f"turn {info['outputs'][0]:+.2f}, thrust {info['outputs'][1]:+.2f}, eat {info['outputs'][2]:+.2f}",
+            },
+            "Q(s, a)": {
+                "name": "Clipped twin Q-value",
+                "meaning": "Minimum of the two Q-critic estimates of future discounted soft return",
+                "value": (
+                    f"{brain.last_q:+.3f}"
+                    if brain.last_q is not None
+                    else f"{(info.get('value') or 0.0):+.3f}"
+                ),
+            },
+            "α": {
+                "name": "Entropy temperature",
+                "meaning": "Weight balancing policy entropy against Q-value maximization",
+                "value": f"{brain.current_alpha(cfg):.4f} ({'auto' if cfg.auto_alpha else 'manual'})",
+            },
+            "γ": {
+                "name": "Discount factor",
+                "meaning": "Discount applied to future value and potential-based forage shaping",
+                "value": f"{cfg.gamma:g}",
+            },
+            "L_Q": {
+                "name": "Critic loss",
+                "meaning": "Combined twin Q-network Bellman MSE on the latest replay batch",
+                "value": (
+                    f"{brain.last_critic_loss:.4f}"
+                    if brain.last_critic_loss is not None
+                    else "warming up"
+                ),
+            },
+            "L_π": {
+                "name": "Actor loss",
+                "meaning": "Soft policy improvement objective over the latest replay batch",
+                "value": (
+                    f"{brain.last_actor_loss:+.4f}"
+                    if brain.last_actor_loss is not None
+                    else "warming up"
+                ),
+            },
+        }
+        terms.update(shared_terms)
+        arch = (
+            f"SAC {brain.state_dim} → {' → '.join(map(str, brain.hidden))} → {OUTPUTS} "
+            f"(×3 nets, stack {brain.frame_stack})"
+        )
+        return {
+            "summary": {
+                "id": swimmer.id,
+                "kind": swimmer.kind,
+                "architecture": arch,
+                "params": brain.total_weights,
+                "plastic": brain.plastic_weights,
+                "value": info.get("value"),
+                "reward": brain.last_reward,
+                "td_error": brain.last_td,
+                "beta": None,
+            },
+            "sections": [
+                {"title": "Decision", "lines": decision_lines},
+                energy_section,
+                {"title": "Experience Replay SAC", "lines": learning_lines},
+            ],
+            "terms": terms,
+        }
+
     def describe(self, swimmer: Swimmer) -> str:
         """Render a swimmer's governing equations and live terms as readable text."""
         eq = self.equations(swimmer)
@@ -1359,7 +1552,16 @@ class World:
             lines.append(f"  {sym:<8} {meta['name']}: {meta['meaning']} [{meta['value']}]")
         return "\n".join(lines)
 
-    def move(self, s: Swimmer, action):
+    def _edible_potential(self, obs: np.ndarray) -> float:
+        values = self.food_values
+        best = max(values["algae"], values["spores"], 1.0)
+        pot = float(np.max(obs[:3])) * max(0.0, values["algae"]) / best
+        if self.state.settings.environment not in ("pond", "veil"):
+            pot = max(pot, float(np.max(obs[6:9])) * max(0.0, values["spores"]) / best)
+        return pot
+
+    def move(self, s: Swimmer, action) -> bool:
+        hit = False
         s.heading += float(action[0]) * 0.12
         s.speed = 0.85 * s.speed + 0.15 * (1.7 + 1.25 * float(action[1]))
         x = s.pos[0] + math.cos(s.heading) * s.speed
@@ -1370,12 +1572,18 @@ class World:
         elif x < RADIUS or x > WIDTH - RADIUS:
             s.heading = math.pi - s.heading
             x = min(WIDTH - RADIUS, max(RADIUS, x))
+            hit = True
         if y < RADIUS or y > HEIGHT - RADIUS:
             s.heading = -s.heading
+            hit = True
         s.pos = (x, min(HEIGHT - RADIUS, max(RADIUS, y)))
         if self.rocks:
+            before_pos = s.pos
             s.pos, s.heading = bounce(s.pos, s.heading, self.rocks)
+            if s.pos != before_pos:
+                hit = True
         s.heading %= math.tau
+        return hit
 
     def move_food(self):
         cfg = self.state.settings
@@ -1405,7 +1613,7 @@ class World:
         if cfg.environment == "tidal" or cfg.food_speed:
             self.move_food()
         values = self.food_values
-        if cfg.environment == "seasonal":
+        if cfg.environment in ("seasonal", "arena"):
             state.season_age += 1
             if state.season_age >= cfg.season_steps:
                 self.change_season()
@@ -1434,10 +1642,30 @@ class World:
                 s.samples.append(evidence.sample(s))
             groups.setdefault(s.kind, []).append(i)
 
+        apex_actions: dict[int, np.ndarray] = {}
+        apex_states: dict[int, np.ndarray] = {}
+
         for kind, indices in groups.items():
             idx = np.asarray(indices, dtype=np.intp)
             group_brains = [swimmers[i].brain for i in indices]
-            if cfg.frozen:
+            if kind == "apex":
+                for i in indices:
+                    brain: ApexBrain = swimmers[i].brain
+                    brain.to(self.device)
+                    s_t = brain.stack_obs(inputs[i], mutate=True)
+                    brain.finish_transition(
+                        next_state=s_t,
+                        phi_next=self._edible_potential(inputs[i]),
+                        done=False,
+                        cfg=cfg.apex,
+                        rng=self.rng,
+                        frozen=cfg.frozen,
+                    )
+                    apex_states[i] = s_t
+                    apex_actions[i] = brain.act(
+                        s_t, self.rng, cfg.apex, deterministic=cfg.frozen
+                    )
+            elif cfg.frozen:
                 if kind == "hybrid":
                     a = forward_instinct(
                         [b.instinct for b in group_brains],
@@ -1486,15 +1714,18 @@ class World:
             self.update_memory(inputs)
         noisy = logits + noise * NOISE
         actions = np.tanh(noisy[:, :3])
+        for i, act in apex_actions.items():
+            actions[i] = act
         if cfg.signs:
             signals.record(self, inputs, noisy[:, 3:])
 
         step_costs = np.empty(len(swimmers), dtype=float)
+        hits = np.zeros(len(swimmers), dtype=bool)
         for i, s in enumerate(swimmers):
             s.age += 1
             if cfg.environment == "veil" and cfg.memory:
                 s.memory = (s.memory[0], s.memory[1], s.memory[2] * 0.99)
-            self.move(s, actions[i])
+            hits[i] = self.move(s, actions[i])
             cost = self.step_cost_breakdown(s)["total"]
             s.energy -= cost
             step_costs[i] = cost
@@ -1531,6 +1762,12 @@ class World:
                     s.memory = (min(gain, 200 - s.energy) / 60, s.memory[0], 1.0)
                 s.energy = min(200.0, s.energy + gain)
                 meal_gains[i] = gain
+                if isinstance(s.brain, ApexBrain):
+                    s.brain.episode_meals += 1
+                    if kind == "spores":
+                        s.brain.episode_spores += 1
+                    elif kind == "poison":
+                        s.brain.episode_poisons += 1
                 if cfg.frozen:
                     continue
                 if s.kind == "adaptive":
@@ -1543,10 +1780,23 @@ class World:
         if cfg.environment == "veil" and state.season_age >= cfg.season_steps:
             self.change_season()
         for i, s in enumerate(swimmers):
-            if cfg.frozen:
-                continue
             gain_val = meal_gains[i] or 0.0
             step_reward = gain_val - step_costs[i]
+            if s.kind == "apex":
+                comps = np.zeros(NUM_COMPONENTS, dtype=np.float32)
+                comps[0] = float(step_reward / ENERGY_REWARD_SCALE)
+                comps[1] = 0.0
+                comps[2] = 1.0
+                comps[3] = float(self._edible_potential(inputs[i]))
+                comps[4] = 0.0
+                comps[5] = 1.0 if hits[i] else 0.0
+                comps[6] = float(0.5 * (actions[i, 0] ** 2 + actions[i, 1] ** 2))
+                s.brain.pending_state = apex_states[i]
+                s.brain.pending_action = actions[i].astype(np.float32, copy=True)
+                s.brain.pending_comps = comps
+                continue
+            if cfg.frozen:
+                continue
             if s.kind == "predictive" or (
                 s.kind == "hybrid" and cfg.hybrid.learner == "predictive"
             ):
@@ -1563,6 +1813,29 @@ class World:
 
         state.swimmers = []
         for s in swimmers:
+            if s.kind == "apex":
+                if s.energy <= 0:
+                    s.brain.finish_transition(
+                        next_state=s.brain.pending_state,
+                        phi_next=0.0,
+                        done=True,
+                        cfg=cfg.apex,
+                        rng=self.rng,
+                        frozen=cfg.frozen,
+                    )
+                    s.brain.complete_episode(state.tick)
+                    state.deaths += 1
+                    state.energy_deaths += 1
+                    s.pos = self.spawn_point(46)
+                    s.heading = float(self.rng.uniform(-math.pi, math.pi))
+                    s.speed = 1.4
+                    s.energy = 110.0
+                    s.age = 0
+                    s.memory = (0.0, 0.0, 0.0)
+                    s.generation += 1
+                    s.samples = [evidence.sample(s)]
+                state.swimmers.append(s)
+                continue
             if s.energy > 0 and s.age < 3600:
                 state.swimmers.append(s)
                 continue
@@ -1578,10 +1851,14 @@ class World:
         for s in state.swimmers.copy():
             if len(state.swimmers) >= CAP:
                 break
+            if s.kind == "apex":
+                continue
             if s.energy >= 180:
                 self.add(s.kind, s.brain.spawn(self.rng, cfg.mutation), parent=s)
         for s in state.swimmers:
             if s.age and s.age % 50 == 0:
+                if len(s.samples) >= 74:
+                    del s.samples[:-73]
                 s.samples.append(evidence.sample(s))
 
     def run(self, steps: int):
@@ -1589,10 +1866,18 @@ class World:
             self.step()
         return self.metrics()
 
+    def apex_telemetry(self) -> dict[str, Any] | None:
+        """Return live SAC learning telemetry if a solo Apex swimmer is present."""
+        for s in self.state.swimmers:
+            if isinstance(s.brain, ApexBrain):
+                return s.brain.telemetry(self.state.tick)
+        return None
+
     def metrics(self):
         state = self.state
         n = len(state.swimmers)
         counts: dict[str, int] = {k: 0 for k in BUILTIN_KINDS}
+        counts["apex"] = 0
         for cname in state.settings.custom:
             counts[cname] = 0
         betas: list[float] = []

@@ -42,6 +42,7 @@ def test_every_setting_has_guidance():
         "adaptive",
         "predictive",
         "hybrid",
+        "apex",
         "custom",
     }
     assert (PARAMETERS | CONDITIONS).keys() == Settings.model_fields.keys() - reset_only
@@ -113,7 +114,9 @@ def test_interface_parity(name, tmp_path, monkeypatch, capsys):
         assert frame["settings"] == settings.model_dump()
         assert frame["tick"] == 0 and frame["paused"]
         assert len(frame["food_types"]) == len(frame["food"]) == settings.food
-        assert len(frame["rocks"]) == (settings.rock_count if name == "archipelago" else 0)
+        assert len(frame["rocks"]) == (
+            settings.rock_count if name in ("archipelago", "arena") else 0
+        )
         assert frame["food_values"] == reference.food_values
         for _ in range(5):
             frame = command("step")
@@ -139,7 +142,7 @@ def test_interface_parity(name, tmp_path, monkeypatch, capsys):
         # Import the CLI file, make a habitat-specific intervention and export
         # the new state. The CLI must be able to continue that exact branch.
         command("load", snapshot=snapshot)
-        if expected_env in ("seasonal", "veil"):
+        if expected_env in ("seasonal", "veil", "arena"):
             command("season")
             reference.change_season()
         elif expected_env == "tidal":

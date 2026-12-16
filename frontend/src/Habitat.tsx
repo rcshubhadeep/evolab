@@ -129,6 +129,10 @@ export const habitats = {
     "Tidal Channel",
     "Food and swimmers drift east and wrap around. The current is strongest in the middle.",
   ],
+  arena: [
+    "Apex Arena",
+    "Rocky islands plus shifting algae/spore seasons — built for a single deep-RL mind with live reward knobs.",
+  ],
 };
 
 function MapIcon({ env }: { env: Environment }) {
@@ -138,7 +142,7 @@ function MapIcon({ env }: { env: Environment }) {
     drawSeabed(
       ref.current!,
       env,
-      env === "archipelago"
+      env === "archipelago" || env === "arena"
         ? [
             [156, 230, 104],
             [445, 380, 140],
@@ -178,7 +182,7 @@ export function HabitatPicker({
         ))}
       </div>
       <p>{habitats[env][1]}</p>
-      {env === "archipelago" && (
+      {(env === "archipelago" || env === "arena") && (
         <label>
           Rock count
           <input
@@ -191,7 +195,7 @@ export function HabitatPicker({
           />
         </label>
       )}
-      {(env === "seasonal" || env === "veil") && (
+      {(env === "seasonal" || env === "veil" || env === "arena") && (
         <label>
           Steps per season
           <input

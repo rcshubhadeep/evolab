@@ -40,9 +40,6 @@ import {
   type Metric,
 } from "./lab";
 import { Inspector, Cell } from "./Inspector";
-import standard from "../../configs/signals.json";
-import seasonal from "../../configs/seasonal-moderate.json";
-import reef from "../../configs/night-reef-low-cost.json";
 import { Learning } from "./Learning";
 import {
   HabitatPicker,
@@ -52,29 +49,12 @@ import {
 } from "./Habitat";
 import { GuideButton, ParameterGuide, Slider, type Key } from "./Parameters";
 import { BrainStudio } from "./BrainStudio";
+import { PresetCatalogView } from "./Presets";
+import { ApexKnobs } from "./ApexPanel";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
 import { Angel } from "./Angel";
-import veil from "../../configs/veil.json";
-import veilLarge from "../../configs/veil-10x.json";
-import veilLowCost from "../../configs/veil-10x-low-cost.json";
-
-const bloom =
-  "A hidden bloom moves every 500 steps. Swimmers remember two meals and can signal freely.";
-const presets = [
-  ["Signals · Seasonal Lagoon", standard, "Three free signs and silence."],
-  ["Seasonal Lagoon · Moderate", seasonal, "Signals off."],
-  ["Night Reef · Lower costs", reef, "Signals off."],
-  ["Open Pond · Original", {}, "Signals off."],
-  ["Trial · Veil Basin · Meal memory", veil, bloom],
-  ["Trial · Veil Basin · 10× · 80 + 40", veilLarge, bloom],
-  [
-    "Trial · Veil Basin · 10× · Lower costs",
-    veilLowCost,
-    "24 founders with meal memory, 30 signs and two hidden layers of 80 and 40. Lower energy costs and one tenth the usual update rates.",
-  ],
-] as const;
 
 function Controls({
   frame: f,
@@ -114,41 +94,47 @@ function Controls({
       {(["living", "movement", "thinking", "learning"] as const).map((name) => (
         <Slider key={name} name={name} frame={f} open={open} />
       ))}
-      <h3>Population</h3>
-      <Slider name="mutation" frame={f} open={open} />
-      {allKinds.map((kind) => (
-        <div className="population row" key={kind}>
-          <Cell kind={kind} />
-          <span className="capitalize">{kind}</span>
-          <b>{f.metrics[kind] ?? 0}</b>
+      {f.apex ? (
+        <ApexKnobs frame={f} />
+      ) : (
+        <>
+          <h3>Population</h3>
+          <Slider name="mutation" frame={f} open={open} />
+          {allKinds.map((kind) => (
+            <div className="population row" key={kind}>
+              <Cell kind={kind} />
+              <span className="capitalize">{kind}</span>
+              <b>{f.metrics[kind] ?? 0}</b>
+              <button
+                disabled={f.swimmers.length >= f.capacity}
+                title={"Add " + kind + " creature"}
+                onClick={() => send("add", { kind })}
+              >
+                <Plus />
+              </button>
+            </div>
+          ))}
           <button
-            disabled={f.swimmers.length >= f.capacity}
-            title={"Add " + kind + " creature"}
-            onClick={() => send("add", { kind })}
+            className="start-counts"
+            onClick={onBrains}
+            title="Open Brain Designer to edit architectures and starting counts"
           >
-            <Plus />
+            Brain Designer
+            <b>
+              <span className="hybrid">{f.settings.hybrid.count}</span>
+              {" · "}
+              <span className="predictive">{f.settings.predictive.count}</span>
+              {" · "}
+              <span className="adaptive">{f.settings.adaptive.count}</span>
+              {" · "}
+              <span className="instinct">{f.settings.instinct.count}</span>
+              {customKeys.length > 0 &&
+                " · +" +
+                  customKeys.reduce((s, k) => s + f.settings.custom[k].count, 0)}
+            </b>
           </button>
-        </div>
-      ))}
-      <button
-        className="start-counts"
-        onClick={onBrains}
-        title="Open Brain Designer to edit architectures and starting counts"
-      >
-        Brain Designer
-        <b>
-          <span className="hybrid">{f.settings.hybrid.count}</span>
-          {" · "}
-          <span className="predictive">{f.settings.predictive.count}</span>
-          {" · "}
-          <span className="adaptive">{f.settings.adaptive.count}</span>
-          {" · "}
-          <span className="instinct">{f.settings.instinct.count}</span>
-          {customKeys.length > 0 &&
-            " · +" +
-              customKeys.reduce((s, k) => s + f.settings.custom[k].count, 0)}
-        </b>
-      </button>
+        </>
+      )}
       <div className="seed">
         Random seed <output>{f.settings.seed}</output>
       </div>
@@ -263,28 +249,29 @@ function Pond({
           Presets &amp; conditions{count > 0 && " · " + count}
         </button>
       </div>
-      {(env === "seasonal" || env === "veil" || phase > 0) && !placing && (
-        <div className="hud season">
-          {phase > 0 && (
-            <span>
-              {f.night ? "Night" : "Day"} · {remaining}{" "}
-              {remaining === 1 ? "step" : "steps"} left
-            </span>
-          )}
-          {(env === "seasonal" || env === "veil") && (
-            <>
-              Season {f.season} · {f.remaining}{" "}
-              {f.remaining === 1 ? "step" : "steps"} left
-              <button
-                onClick={() => send("season")}
-                title="Start the next season now"
-              >
-                {env === "veil" ? "Shift bloom" : "Swap values"}
-              </button>
-            </>
-          )}
-        </div>
-      )}
+      {(env === "seasonal" || env === "veil" || env === "arena" || phase > 0) &&
+        !placing && (
+          <div className="hud season">
+            {phase > 0 && (
+              <span>
+                {f.night ? "Night" : "Day"} · {remaining}{" "}
+                {remaining === 1 ? "step" : "steps"} left
+              </span>
+            )}
+            {(env === "seasonal" || env === "veil" || env === "arena") && (
+              <>
+                Season {f.season} · {f.remaining}{" "}
+                {f.remaining === 1 ? "step" : "steps"} left
+                <button
+                  onClick={() => send("season")}
+                  title="Start the next season now"
+                >
+                  {env === "veil" ? "Shift bloom" : "Swap values"}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       <div className="hud tools">
         <button
           title="Place food"
@@ -369,22 +356,31 @@ function Pond({
         </button>
       )}
       <div className="hud legend pondKey">
-        <span>
-          <i className="hybrid" />
-          Hybrid
-        </span>
-        <span>
-          <i className="predictive" />
-          Predictive
-        </span>
-        <span>
-          <i className="adaptive" />
-          Adaptive
-        </span>
-        <span>
-          <i className="instinct" />
-          Instinct
-        </span>
+        {f.apex ? (
+          <span>
+            <i className="apex" />
+            Apex SAC · Ep #{f.apex.episode}
+          </span>
+        ) : (
+          <>
+            <span>
+              <i className="hybrid" />
+              Hybrid
+            </span>
+            <span>
+              <i className="predictive" />
+              Predictive
+            </span>
+            <span>
+              <i className="adaptive" />
+              Adaptive
+            </span>
+            <span>
+              <i className="instinct" />
+              Instinct
+            </span>
+          </>
+        )}
         {customKeys.map((k) => (
           <span key={k}>
             <i
@@ -541,7 +537,7 @@ function Chart({ keys, colors }: { keys: string[]; colors: string[] }) {
 function Analytics({ frame: f }: { frame: Frame }) {
   const m = f.metrics;
   const customKeys = Object.keys(f.settings.custom);
-  const popKeys = [...BUILTIN_KINDS, ...customKeys];
+  const popKeys = f.apex ? ["apex"] : [...BUILTIN_KINDS, ...customKeys];
   const popColors = popKeys.map((k) => kindColor(k).chart);
   return (
     <footer>
@@ -604,10 +600,12 @@ function HabitatSetupForm({
 }: {
   frame: Frame;
   close: () => void;
-  initialTab: "habitat" | "conditions";
+  initialTab: "presets" | "habitat" | "conditions";
 }) {
-  const [tab, setTab] = useState<"habitat" | "conditions">(initialTab);
-  const [preset, setPreset] = useState(-1);
+  const [tab, setTab] = useState<"presets" | "habitat" | "conditions">(
+    initialTab,
+  );
+  const [presetId, setPresetId] = useState<string | null>(null);
   const [env, setEnv] = useState<Environment>(frame.settings.environment);
   const { poison_rate, food_speed, phase_steps, memory, evolve_sensors } =
     frame.settings;
@@ -619,16 +617,19 @@ function HabitatSetupForm({
     evolve_sensors,
   });
 
+  const chosenPreset = presetId
+    ? (frame.presets.find((p) => p.id === presetId) ?? null)
+    : null;
+
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        if (preset >= 0) {
+        if (tab === "presets" && chosenPreset) {
           send("reset", {
-            fresh: true,
+            preset: chosenPreset.id,
             changes: {
-              ...presets[preset][1],
               frozen: data.has("frozen"),
               seed: Number(data.get("seed")),
             },
@@ -659,133 +660,134 @@ function HabitatSetupForm({
         close();
       }}
     >
-      <h2>World &amp; conditions</h2>
-      <label>
-        Preset
-        <select
-          value={preset}
-          onChange={(e) => setPreset(Number(e.target.value))}
+      <h2>Presets, worlds &amp; conditions</h2>
+      <div className="setup-tabs">
+        <button
+          type="button"
+          aria-pressed={tab === "presets"}
+          onClick={() => setTab("presets")}
         >
-          <option value={-1}>Keep my settings</option>
-          {presets.map(([name], i) => (
-            <option key={name} value={i}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {preset >= 0 ? (
-        <>
+          Presets · Easy / Medium / Hard
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "habitat"}
+          onClick={() => setTab("habitat")}
+        >
+          Habitat · {habitats[env][0]}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "conditions"}
+          onClick={() => setTab("conditions")}
+        >
+          Conditions · {conditionCount(conditions)}
+        </button>
+      </div>
+      <div hidden={tab !== "presets"}>
+        <PresetCatalogView
+          frame={frame}
+          selectedId={presetId}
+          onSelect={setPresetId}
+        />
+      </div>
+      <div hidden={tab !== "habitat"} onInvalidCapture={() => setTab("habitat")}>
+        <HabitatPicker
+          frame={frame}
+          env={env}
+          onEnv={(next) => {
+            setEnv(next);
+            if (next === "veil" && env !== next)
+              changeConditions({
+                ...conditions,
+                memory: true,
+                poison_rate: 0.2,
+              });
+          }}
+        />
+      </div>
+      <div
+        hidden={tab !== "conditions"}
+        onInvalidCapture={() => setTab("conditions")}
+      >
+        {frame.settings.signs === 30 ? (
           <p>
-            Replaces the habitat, brains and population. {presets[preset][2]}
+            10× mode · 30 signs and silence. Pick a preset to return to standard
+            size.
           </p>
+        ) : (
           <label>
-            Random seed
             <input
-              name="seed"
-              type="number"
-              required
-              min={0}
-              max={4294967295}
-              defaultValue={frame.settings.seed}
-            />
+              name="communicate"
+              type="checkbox"
+              defaultChecked={frame.settings.signs === 3}
+            />{" "}
+            Communication · 3 signs and silence, free
           </label>
-        </>
-      ) : (
-        <>
-          <div className="setup-tabs">
-            <button
-              type="button"
-              aria-pressed={tab === "habitat"}
-              onClick={() => setTab("habitat")}
-            >
-              Habitat · {habitats[env][0]}
-            </button>
-            <button
-              type="button"
-              aria-pressed={tab === "conditions"}
-              onClick={() => setTab("conditions")}
-            >
-              Conditions · {conditionCount(conditions)}
-            </button>
-          </div>
-          <div
-            hidden={tab !== "habitat"}
-            onInvalidCapture={() => setTab("habitat")}
-          >
-            <HabitatPicker
-              frame={frame}
-              env={env}
-              onEnv={(next) => {
-                setEnv(next);
-                if (next === "veil" && env !== next)
-                  changeConditions({
-                    ...conditions,
-                    memory: true,
-                    poison_rate: 0.2,
-                  });
-              }}
-            />
-            <label>
-              Random seed
-              <input
-                name="seed"
-                type="number"
-                min="0"
-                max="4294967295"
-                required
-                defaultValue={frame.settings.seed}
-              />
-            </label>
-          </div>
-          <div
-            hidden={tab !== "conditions"}
-            onInvalidCapture={() => setTab("conditions")}
-          >
-            {frame.settings.signs === 30 ? (
-              <p>
-                10× mode · 30 signs and silence. Select a preset to return to
-                standard size.
-              </p>
-            ) : (
-              <label>
-                <input
-                  name="communicate"
-                  type="checkbox"
-                  defaultChecked={frame.settings.signs === 3}
-                />{" "}
-                Communication · 3 signs and silence, free
-              </label>
-            )}
-            <ConditionsForm
-              key={env}
-              env={env}
-              settings={conditions}
-              change={changeConditions}
-            />
-          </div>
-        </>
-      )}
-      <label title="Memory, energy costs, reproduction and mutation stay active.">
-        <input
-          type="checkbox"
-          name="frozen"
-          defaultChecked={frame.settings.frozen}
-        />{" "}
-        Freeze lifetime learning
-      </label>
+        )}
+        <ConditionsForm
+          key={env}
+          env={env}
+          settings={conditions}
+          change={changeConditions}
+        />
+      </div>
+      <div className="setup-footer-fields">
+        <label className="seed-inline">
+          Random seed
+          <input
+            name="seed"
+            type="number"
+            min="0"
+            max="4294967295"
+            required
+            defaultValue={frame.settings.seed}
+          />
+        </label>
+        <label
+          className="frozen-inline"
+          title="Memory, energy costs, reproduction and mutation stay active."
+        >
+          <input
+            type="checkbox"
+            name="frozen"
+            defaultChecked={frame.settings.frozen}
+          />{" "}
+          Freeze lifetime learning
+        </label>
+      </div>
       <div className="form-actions">
-        <small>Replaces the current pond and history.</small>
+        <small>
+          {tab === "presets" && chosenPreset
+            ? `Resets to ${chosenPreset.name} (${chosenPreset.mode} mode).`
+            : tab === "presets"
+              ? "Select a preset above, or switch to Habitat / Conditions to customize."
+              : "Replaces the current pond and history."}
+        </small>
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <button className="primary">Reset pond</button>
+        <button
+          className="primary"
+          disabled={tab === "presets" && !chosenPreset}
+        >
+          {tab === "presets" && chosenPreset
+            ? `Load ${chosenPreset.name}`
+            : "Reset pond"}
+        </button>
       </div>
     </form>
   );
 }
 
-type Modal = "habitat" | "brains" | "conditions" | "help" | "learning" | null;
+type Modal =
+  | "presets"
+  | "habitat"
+  | "brains"
+  | "conditions"
+  | "help"
+  | "learning"
+  | null;
 function Header({
   frame: f,
   modal,
@@ -809,7 +811,7 @@ function Header({
       <div className="transport">
         <button
           title="World, presets & seed reset"
-          onClick={() => setModal("habitat")}
+          onClick={() => setModal("presets")}
         >
           <RotateCcw />
         </button>
@@ -903,8 +905,10 @@ function Header({
             ? "learning-report"
             : modal === "brains"
               ? "brain-studio"
-              : modal === "habitat" || modal === "conditions"
-                ? "setup"
+              : modal === "presets" ||
+                  modal === "habitat" ||
+                  modal === "conditions"
+                ? "setup presets-modal"
                 : ""
         }
         ref={dialog}
@@ -921,7 +925,9 @@ function Header({
           <Learning />
         ) : modal === "brains" ? (
           <BrainStudio frame={f} close={() => dialog.current?.close()} />
-        ) : modal === "habitat" || modal === "conditions" ? (
+        ) : modal === "presets" ||
+          modal === "habitat" ||
+          modal === "conditions" ? (
           <HabitatSetupForm
             frame={f}
             initialTab={modal}
@@ -991,7 +997,7 @@ function App() {
         <Pond
           frame={frame}
           onSetup={() => setModal("habitat")}
-          onConditions={() => setModal("conditions")}
+          onConditions={() => setModal("presets")}
         />
         <Inspector frame={frame} />
         <Analytics frame={frame} />

@@ -5,7 +5,7 @@ from typing import Literal
 
 import numpy as np
 
-Environment = Literal["pond", "archipelago", "seasonal", "tidal", "veil"]
+Environment = Literal["pond", "archipelago", "seasonal", "tidal", "veil", "arena"]
 FoodKind = Literal["algae", "spores", "poison"]
 WIDTH, HEIGHT = 840, 600
 SIGHT, RADIUS = 125, 11
@@ -29,11 +29,13 @@ ROCKS = (
 
 
 def reef(environment: Environment, count: int):
-    return ROCKS[:count] if environment == "archipelago" else ()
+    return ROCKS[:count] if environment in ("archipelago", "arena") else ()
 
 
 def input_count(environment: Environment):
-    return {"pond": 6, "archipelago": 12, "seasonal": 9, "tidal": 9, "veil": 6}[environment]
+    return {"pond": 6, "archipelago": 12, "seasonal": 9, "tidal": 9, "veil": 6, "arena": 12}[
+        environment
+    ]
 
 
 def clear(point, rocks, margin):

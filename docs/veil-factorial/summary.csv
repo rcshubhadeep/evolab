@@ -1,0 +1,13 @@
+memory,channel,updates,survived,mean_alive,mean_peak,mean_births,mean_late_births,toxic_pct,learners_retained,mean_learners,multi_type,mean_types,changed_pct
+intact,normal,live,8,32.5,49.12,113.5,27.88,19.02,7,18.75,6,2.25,0.0
+intact,normal,frozen,8,35,51.75,117.12,26.88,17.99,8,27.38,8,3,0.0
+intact,muted,live,8,32.62,49,117.88,27.38,19.29,7,16.25,7,2.62,0.0
+intact,muted,frozen,8,34.25,48.5,117.88,28.5,19.0,8,18.75,8,2.75,0.0
+intact,shuffled,live,8,38.38,51,118.75,28.25,17.97,8,24.12,8,2.88,89.5
+intact,shuffled,frozen,8,37.25,51.75,119.88,30,18.55,8,17.12,8,2.88,88.5
+masked,normal,live,8,34.5,49.75,118.62,28.88,18.31,8,25.62,8,2.75,0.0
+masked,normal,frozen,8,38.25,50.75,119.5,27.88,18.49,8,26.5,7,2.5,0.0
+masked,muted,live,8,32.5,48.38,113.25,27.12,19.17,8,24.12,8,3,0.0
+masked,muted,frozen,8,36.5,50.88,119.62,28.12,18.32,8,22,8,2.38,0.0
+masked,shuffled,live,8,37.38,49.75,116.12,28.5,18.42,8,23.75,8,2.62,88.1
+masked,shuffled,frozen,8,37.5,51.75,119.5,29.62,18.92,8,21.5,8,2.75,87.0

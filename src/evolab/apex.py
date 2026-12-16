@@ -1,0 +1,1043 @@
+"""Solo Deep-RL brain (Soft Actor-Critic + Component Replay Buffer + Live Zero-Gated Rewards)."""
+
+from __future__ import annotations
+
+import base64
+import math
+import zlib
+from collections import deque
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from torch import nn
+
+from .brains import OUTPUTS
+
+LOG_STD_MIN = -5.0
+LOG_STD_MAX = 2.0
+GRAD_CLIP_NORM = 10.0
+ENERGY_REWARD_SCALE = 10.0
+MAX_SERIALIZED_TRANSITIONS = 8192
+MAX_EPISODE_LOG = 200
+
+COMPONENT_NAMES = (
+    "energy_delta",
+    "died",
+    "alive",
+    "phi_s",
+    "phi_next",
+    "rock_hit",
+    "effort",
+)
+NUM_COMPONENTS = len(COMPONENT_NAMES)
+
+APEX_LIVE_KEYS = {
+    "lr",
+    "gamma",
+    "tau",
+    "alpha",
+    "auto_alpha",
+    "batch_size",
+    "updates_per_step",
+    "learning_starts",
+    "rewards",
+}
+
+APEX_GUIDES: dict[str, dict[str, str]] = {
+    "count": {
+        "label": "Solo Apex count",
+        "effect": "0 disables the solo Deep-RL creature; 1 spawns a single persistent SAC mind that respawns across episodes keeping its weights and replay buffer.",
+        "selection": "Runs continuous single-agent RL across episodes rather than population evolution.",
+    },
+    "hidden": {
+        "label": "Network layers",
+        "effect": "1 to 4 LayerNorm + SiLU hidden layers (16 to 512 units each) shared in shape by the actor and twin Q-critics.",
+        "selection": "Wider networks represent richer spatial and seasonal policies without metabolic tax when thinking and learning costs are zero.",
+    },
+    "frame_stack": {
+        "label": "Frame stack",
+        "effect": "Number of consecutive sensor frames (1 to 8) concatenated into each state vector.",
+        "selection": "Stacking 3 to 4 frames lets the network infer moving prey velocity and day/night transitions directly.",
+    },
+    "buffer_size": {
+        "label": "Replay capacity",
+        "effect": "Maximum number of past experience transitions stored in the component replay buffer (1,000 to 200,000).",
+        "selection": "Larger buffers stabilize off-policy SAC updates and allow instant re-scoring when reward knobs change mid-run.",
+    },
+    "lr": {
+        "label": "Learning rate",
+        "effect": "Live Adam step size for actor, twin critics, auto-entropy and RND curiosity.",
+        "selection": "Higher values adapt faster to new regimes or knobs; lower values produce smoother convergence.",
+    },
+    "gamma": {
+        "label": "Discount factor",
+        "effect": "Live Bellman discount factor (0.5 to 0.999) weighting future returns and potential-based forage shaping.",
+        "selection": "Closer to 1 encourages long-horizon foraging and poison avoidance over myopic grabs.",
+    },
+    "tau": {
+        "label": "Target smoothing",
+        "effect": "Polyak averaging rate (0 to 0.1) updating the slow twin target critics each gradient step.",
+        "selection": "Smaller values stabilize Q-targets; larger values track reward-knob changes faster.",
+    },
+    "alpha": {
+        "label": "Entropy temperature",
+        "effect": "Exploration weight scaling policy entropy in SAC (used directly when auto_alpha is off, or as starting value when on).",
+        "selection": "Higher alpha widens exploration; lower alpha sharpens greedy exploitation.",
+    },
+    "auto_alpha": {
+        "label": "Auto entropy tuning",
+        "effect": "Automatically tunes alpha toward target entropy -3.0 (true or false). Can be toggled live.",
+        "selection": "Keeps exploration high early in training and tightens automatically as Q-estimates mature.",
+    },
+    "batch_size": {
+        "label": "Mini-batch size",
+        "effect": "Number of experience transitions sampled from the replay buffer per gradient step (16 to 512).",
+        "selection": "Larger batches reduce gradient variance at higher compute cost per step.",
+    },
+    "updates_per_step": {
+        "label": "Updates per step",
+        "effect": "Number of SAC gradient updates executed each simulation tick after warmup (0 pauses learning live).",
+        "selection": "Higher replay ratios speed up sample efficiency per episode at slightly slower wall-clock ticks.",
+    },
+    "learning_starts": {
+        "label": "Warmup transitions",
+        "effect": "Number of initial experience steps collected before the first gradient update runs.",
+        "selection": "Populates the replay buffer with diverse trajectories before critic optimization begins.",
+    },
+    "rewards.energy": {
+        "label": "Energy reward weight",
+        "effect": "Live multiplier on normalized net energy gain (meal gain minus upkeep, divided by 10). Zero disables this term completely.",
+        "selection": "Primary biological objective driving foraging and poison avoidance.",
+    },
+    "rewards.death_penalty": {
+        "label": "Starvation penalty",
+        "effect": "Live terminal penalty subtracted when energy hits zero and the episode ends. Zero disables this term completely.",
+        "selection": "Teaches the critic to strongly avoid empty-energy trajectories.",
+    },
+    "rewards.survival_bonus": {
+        "label": "Survival bonus",
+        "effect": "Optional live reward added on every non-terminal step. Set to 0 to disable completely.",
+        "selection": "Encourages staying alive longer even when meals are temporarily sparse.",
+    },
+    "rewards.forage_shaping": {
+        "label": "Forage shaping (PBRS)",
+        "effect": "Optional potential-based shaping weight on gamma * Phi(s') - Phi(s) over edible food sensors. Set to 0 to disable completely.",
+        "selection": "Policy-invariant shaping (Ng et al. 1999) that accelerates early food tracking without hovering reward hacks.",
+    },
+    "rewards.novelty_bonus": {
+        "label": "Curiosity bonus (RND)",
+        "effect": "Optional live intrinsic reward from Random Network Distillation prediction error. Set to 0 to skip RND completely.",
+        "selection": "Drives exploration of dark water, islands and unfamiliar sensor states; decays naturally as states become familiar.",
+    },
+    "rewards.collision_penalty": {
+        "label": "Collision penalty",
+        "effect": "Optional live penalty subtracted whenever the swimmer bounces off a rock or wall. Set to 0 to disable completely.",
+        "selection": "Teaches smooth obstacle avoidance around Archipelago and Arena islands.",
+    },
+    "rewards.effort_penalty": {
+        "label": "Effort penalty",
+        "effect": "Optional live penalty on 0.5 * (turn^2 + thrust^2). Set to 0 to disable completely.",
+        "selection": "Discourages jittery steering and wasted thrust.",
+    },
+}
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
+
+
+class ApexRewardConfig(_Model):
+    """Zero-gated live reward weights. Setting any knob to 0 disables that term completely."""
+
+    energy: float = Field(default=1.0, ge=0.0, le=10.0)
+    death_penalty: float = Field(default=5.0, ge=0.0, le=50.0)
+    survival_bonus: float = Field(default=0.0, ge=0.0, le=2.0)
+    forage_shaping: float = Field(default=0.0, ge=0.0, le=5.0)
+    novelty_bonus: float = Field(default=0.0, ge=0.0, le=5.0)
+    collision_penalty: float = Field(default=0.0, ge=0.0, le=5.0)
+    effort_penalty: float = Field(default=0.0, ge=0.0, le=2.0)
+
+
+class ApexConfig(_Model):
+    """Architecture and live RL hyperparameters for the solo Deep-RL (SAC) swimmer."""
+
+    count: int = Field(default=0, ge=0, le=1)
+    hidden: list[int] = Field(default_factory=lambda: [128, 128])
+    frame_stack: int = Field(default=4, ge=1, le=8)
+    buffer_size: int = Field(default=50000, ge=1000, le=200000)
+    lr: float = Field(default=3e-4, gt=0.0, le=1e-2)
+    gamma: float = Field(default=0.99, ge=0.5, le=0.999)
+    tau: float = Field(default=0.005, gt=0.0, le=0.1)
+    alpha: float = Field(default=0.2, ge=0.0, le=2.0)
+    auto_alpha: bool = True
+    batch_size: int = Field(default=64, ge=16, le=512)
+    updates_per_step: int = Field(default=1, ge=0, le=8)
+    learning_starts: int = Field(default=256, ge=32, le=5000)
+    rewards: ApexRewardConfig = Field(default_factory=ApexRewardConfig)
+
+    @field_validator("hidden")
+    @classmethod
+    def check_hidden(cls, value: list[int]) -> list[int]:
+        if not 1 <= len(value) <= 4:
+            raise ValueError("Apex hidden layers must have between 1 and 4 layers")
+        if any(not isinstance(w, int) or isinstance(w, bool) or not 16 <= w <= 512 for w in value):
+            raise ValueError("Each Apex hidden layer width must be an integer between 16 and 512")
+        return list(value)
+
+
+def _build_trunk(in_dim: int, hidden: tuple[int, ...]) -> nn.Sequential:
+    layers: list[nn.Module] = []
+    prev = in_dim
+    for width in hidden:
+        lin = nn.Linear(prev, width)
+        nn.init.orthogonal_(lin.weight, gain=math.sqrt(2.0))
+        nn.init.zeros_(lin.bias)
+        layers.extend([lin, nn.LayerNorm(width), nn.SiLU()])
+        prev = width
+    return nn.Sequential(*layers)
+
+
+class SquashedGaussianActor(nn.Module):
+    """SAC stochastic policy outputting squashed actions a = tanh(u) in (-1, 1)^3."""
+
+    def __init__(self, state_dim: int, hidden: tuple[int, ...], action_dim: int = OUTPUTS):
+        super().__init__()
+        self.hidden = hidden
+        self.trunk = _build_trunk(state_dim, hidden)
+        last = hidden[-1]
+        self.mu_head = nn.Linear(last, action_dim)
+        self.log_std_head = nn.Linear(last, action_dim)
+        nn.init.orthogonal_(self.mu_head.weight, gain=0.01)
+        nn.init.zeros_(self.mu_head.bias)
+        nn.init.orthogonal_(self.log_std_head.weight, gain=0.01)
+        nn.init.constant_(self.log_std_head.bias, -0.5)
+
+    def forward_features(self, state: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        activations: list[torch.Tensor] = []
+        h = state
+        for i in range(0, len(self.trunk), 3):
+            h = self.trunk[i + 2](self.trunk[i + 1](self.trunk[i](h)))
+            activations.append(h)
+        return h, activations
+
+    def forward(self, state: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        h = self.trunk(state)
+        mu = self.mu_head(h)
+        log_std = torch.clamp(self.log_std_head(h), LOG_STD_MIN, LOG_STD_MAX)
+        return mu, log_std
+
+    def sample(
+        self, state: torch.Tensor, noise: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Reparameterized squashed sample with numerically exact Jacobian log-prob."""
+        mu, log_std = self.forward(state)
+        std = log_std.exp()
+        eps = torch.randn_like(mu) if noise is None else noise
+        u = mu + std * eps
+        action = torch.tanh(u)
+        # Exact Gaussian log-prob minus numerically stable log(1 - tanh^2(u)) Jacobian.
+        log_gauss = -0.5 * (((u - mu) / (std + 1e-8)) ** 2 + 2.0 * log_std + math.log(2.0 * math.pi))
+        log_jac = 2.0 * (math.log(2.0) - u - F.softplus(-2.0 * u))
+        log_prob = (log_gauss - log_jac).sum(dim=-1)
+        mean_action = torch.tanh(mu)
+        return action, log_prob, mean_action
+
+
+class QNetwork(nn.Module):
+    """Single Q(s, a) critic with LayerNorm + SiLU for stable off-policy replay learning."""
+
+    def __init__(self, state_dim: int, hidden: tuple[int, ...], action_dim: int = OUTPUTS):
+        super().__init__()
+        self.trunk = _build_trunk(state_dim + action_dim, hidden)
+        self.head = nn.Linear(hidden[-1], 1)
+        nn.init.orthogonal_(self.head.weight, gain=1.0)
+        nn.init.zeros_(self.head.bias)
+
+    def forward(self, state: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
+        return self.head(self.trunk(torch.cat([state, action], dim=-1))).squeeze(-1)
+
+
+class RNDModule(nn.Module):
+    """Lightweight Random Network Distillation for live non-stationary curiosity."""
+
+    def __init__(self, state_dim: int, embed_dim: int = 32):
+        super().__init__()
+        self.target = nn.Sequential(
+            nn.Linear(state_dim, 64),
+            nn.SiLU(),
+            nn.Linear(64, embed_dim),
+        )
+        for p in self.target.parameters():
+            p.requires_grad_(False)
+        self.predictor = nn.Sequential(
+            nn.Linear(state_dim, 64),
+            nn.LayerNorm(64),
+            nn.SiLU(),
+            nn.Linear(64, 64),
+            nn.SiLU(),
+            nn.Linear(64, embed_dim),
+        )
+        self.count = 0.0
+        self.mean = 0.0
+        self.m2 = 1.0
+
+    def intrinsic_error(self, next_state: torch.Tensor) -> torch.Tensor:
+        with torch.no_grad():
+            tgt = self.target(next_state)
+        pred = self.predictor(next_state)
+        return ((pred - tgt) ** 2).mean(dim=-1)
+
+    def normalize(self, raw_err: torch.Tensor) -> torch.Tensor:
+        vals = raw_err.detach().cpu().numpy()
+        for v in vals:
+            self.count += 1.0
+            delta = float(v) - self.mean
+            self.mean += delta / self.count
+            self.m2 += delta * (float(v) - self.mean)
+        std = math.sqrt(self.m2 / max(1.0, self.count)) + 1e-6
+        return torch.clamp(raw_err.detach() / std, 0.0, 5.0)
+
+    def stats_dict(self) -> dict[str, float]:
+        return {"count": self.count, "mean": self.mean, "m2": self.m2}
+
+    def load_stats(self, data: dict[str, float]) -> None:
+        self.count = float(data.get("count", 0.0))
+        self.mean = float(data.get("mean", 0.0))
+        self.m2 = float(data.get("m2", 1.0))
+
+
+class ComponentReplayBuffer:
+    """Ring buffer storing raw transition components for instant live reward re-scoring."""
+
+    def __init__(self, capacity: int, state_dim: int):
+        self.capacity = int(capacity)
+        self.state_dim = int(state_dim)
+        self.obs = np.zeros((self.capacity, self.state_dim), dtype=np.float32)
+        self.next_obs = np.zeros((self.capacity, self.state_dim), dtype=np.float32)
+        self.actions = np.zeros((self.capacity, OUTPUTS), dtype=np.float32)
+        self.comps = np.zeros((self.capacity, NUM_COMPONENTS), dtype=np.float32)
+        self.dones = np.zeros(self.capacity, dtype=np.float32)
+        self.ptr = 0
+        self.size = 0
+
+    def add(
+        self,
+        obs: np.ndarray,
+        action: np.ndarray,
+        comps: np.ndarray,
+        next_obs: np.ndarray,
+        done: bool,
+    ) -> None:
+        i = self.ptr
+        self.obs[i] = obs
+        self.actions[i] = action
+        self.comps[i] = comps
+        self.next_obs[i] = next_obs
+        self.dones[i] = 1.0 if done else 0.0
+        self.ptr = (self.ptr + 1) % self.capacity
+        self.size = min(self.size + 1, self.capacity)
+
+    def sample(
+        self, batch_size: int, rng: np.random.Generator, device: str
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        idx = rng.integers(0, self.size, size=batch_size)
+        return (
+            torch.as_tensor(self.obs[idx], dtype=torch.float32, device=device),
+            torch.as_tensor(self.actions[idx], dtype=torch.float32, device=device),
+            torch.as_tensor(self.comps[idx], dtype=torch.float32, device=device),
+            torch.as_tensor(self.next_obs[idx], dtype=torch.float32, device=device),
+            torch.as_tensor(self.dones[idx], dtype=torch.float32, device=device),
+        )
+
+    def to_state(self, max_items: int = MAX_SERIALIZED_TRANSITIONS) -> dict[str, Any]:
+        keep = min(self.size, max_items)
+        if keep == 0:
+            return {"capacity": self.capacity, "state_dim": self.state_dim, "count": 0, "blob": ""}
+        if self.size < self.capacity:
+            order = np.arange(self.size - keep, self.size)
+        else:
+            start = (self.ptr - keep) % self.capacity
+            order = (np.arange(keep) + start) % self.capacity
+        packed = np.concatenate(
+            [
+                self.obs[order],
+                self.next_obs[order],
+                self.actions[order],
+                self.comps[order],
+                self.dones[order, None],
+            ],
+            axis=1,
+        ).astype(np.float32, copy=False)
+        blob = base64.b64encode(zlib.compress(packed.tobytes(), level=1)).decode("ascii")
+        return {
+            "capacity": self.capacity,
+            "state_dim": self.state_dim,
+            "count": int(keep),
+            "blob": blob,
+        }
+
+    @classmethod
+    def from_state(cls, data: dict[str, Any], capacity: int, state_dim: int) -> ComponentReplayBuffer:
+        buf = cls(capacity, state_dim)
+        count = int(data.get("count", 0))
+        blob = data.get("blob", "")
+        if count > 0 and blob:
+            raw = zlib.decompress(base64.b64decode(blob.encode("ascii")))
+            cols = state_dim * 2 + OUTPUTS + NUM_COMPONENTS + 1
+            arr = np.frombuffer(raw, dtype=np.float32).reshape(count, cols)
+            keep = min(count, capacity)
+            arr = arr[-keep:]
+            s = state_dim
+            buf.obs[:keep] = arr[:, :s]
+            buf.next_obs[:keep] = arr[:, s : 2 * s]
+            buf.actions[:keep] = arr[:, 2 * s : 2 * s + OUTPUTS]
+            buf.comps[:keep] = arr[:, 2 * s + OUTPUTS : 2 * s + OUTPUTS + NUM_COMPONENTS]
+            buf.dones[:keep] = arr[:, -1]
+            buf.size = keep
+            buf.ptr = keep % capacity
+        return buf
+
+
+def _encode_state_dict(sd: dict[str, torch.Tensor]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in sd.items():
+        arr = v.detach().cpu().numpy().astype(np.float32, copy=False)
+        out[k] = {
+            "shape": list(arr.shape),
+            "data": base64.b64encode(zlib.compress(arr.tobytes(), level=1)).decode("ascii"),
+        }
+    return out
+
+
+def _decode_state_dict(encoded: dict[str, Any]) -> dict[str, torch.Tensor]:
+    out: dict[str, torch.Tensor] = {}
+    for k, item in encoded.items():
+        raw = zlib.decompress(base64.b64decode(item["data"].encode("ascii")))
+        arr = np.frombuffer(raw, dtype=np.float32).reshape(item["shape"]).copy()
+        out[k] = torch.from_numpy(arr)
+    return out
+
+
+def _encode_opt_state(opt: torch.optim.Optimizer) -> dict[str, Any]:
+    sd = opt.state_dict()
+    enc_state: dict[str, dict[str, Any]] = {}
+    for pid, pstate in sd["state"].items():
+        entry: dict[str, Any] = {}
+        for k, v in pstate.items():
+            if isinstance(v, torch.Tensor):
+                arr = v.detach().cpu().numpy().astype(np.float32, copy=False)
+                entry[k] = {
+                    "t": True,
+                    "shape": list(arr.shape),
+                    "data": base64.b64encode(zlib.compress(arr.tobytes(), level=1)).decode("ascii"),
+                }
+            else:
+                entry[k] = {"t": False, "v": v}
+        enc_state[str(pid)] = entry
+    return {"state": enc_state, "param_groups": sd["param_groups"]}
+
+
+def _decode_opt_state(opt: torch.optim.Optimizer, encoded: dict[str, Any] | None) -> None:
+    if not encoded or not encoded.get("state"):
+        return
+    dec_state: dict[int, dict[str, Any]] = {}
+    for pid, pstate in encoded["state"].items():
+        entry: dict[str, Any] = {}
+        for k, item in pstate.items():
+            if item.get("t"):
+                raw = zlib.decompress(base64.b64decode(item["data"].encode("ascii")))
+                arr = np.frombuffer(raw, dtype=np.float32).reshape(item["shape"]).copy()
+                entry[k] = torch.from_numpy(arr)
+            else:
+                entry[k] = item["v"]
+        dec_state[int(pid)] = entry
+    opt.load_state_dict({"state": dec_state, "param_groups": encoded["param_groups"]})
+
+
+class ApexBrain:
+    """Single-creature Deep SAC brain with component replay buffer and live reward knobs."""
+
+    kind = "apex"
+
+    def __init__(
+        self,
+        *,
+        inputs: int,
+        hidden: tuple[int, ...],
+        frame_stack: int,
+        buffer_size: int,
+        lr: float = 3e-4,
+        alpha: float = 0.2,
+        device: str = "cpu",
+    ):
+        self.inputs = int(inputs)
+        self.outputs = OUTPUTS
+        self.hidden = tuple(int(w) for w in hidden)
+        self.activation = "silu"
+        self.frame_stack = int(frame_stack)
+        self.state_dim = self.inputs * self.frame_stack
+        self.device = device
+
+        self.actor = SquashedGaussianActor(self.state_dim, self.hidden).to(device)
+        self.q1 = QNetwork(self.state_dim, self.hidden).to(device)
+        self.q2 = QNetwork(self.state_dim, self.hidden).to(device)
+        self.q1_target = QNetwork(self.state_dim, self.hidden).to(device)
+        self.q2_target = QNetwork(self.state_dim, self.hidden).to(device)
+        self.q1_target.load_state_dict(self.q1.state_dict())
+        self.q2_target.load_state_dict(self.q2.state_dict())
+        for p in (*self.q1_target.parameters(), *self.q2_target.parameters()):
+            p.requires_grad_(False)
+
+        self.rnd = RNDModule(self.state_dim).to(device)
+
+        init_alpha = max(1e-4, float(alpha))
+        self.log_alpha = torch.tensor(math.log(init_alpha), dtype=torch.float32, device=device, requires_grad=True)
+        self.target_entropy = -float(OUTPUTS)
+
+        self._lr = float(lr)
+        self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=self._lr)
+        self.critic_opt = torch.optim.Adam(
+            [*self.q1.parameters(), *self.q2.parameters()], lr=self._lr
+        )
+        self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
+        self.rnd_opt = torch.optim.Adam(self.rnd.predictor.parameters(), lr=self._lr)
+
+        self.buffer = ComponentReplayBuffer(buffer_size, self.state_dim)
+        self.frames: deque[np.ndarray] = deque(maxlen=self.frame_stack)
+
+        # Pending transition awaiting next_obs on the following tick.
+        self.pending_state: np.ndarray | None = None
+        self.pending_action: np.ndarray | None = None
+        self.pending_comps: np.ndarray | None = None
+
+        # Live telemetry & episode tracking.
+        self.episode = 1
+        self.episode_start_tick = 0
+        self.episode_return = 0.0
+        self.episode_meals = 0
+        self.episode_spores = 0
+        self.episode_poisons = 0
+        self.episode_q_sum = 0.0
+        self.episode_steps = 0
+        self.episodes: list[dict[str, Any]] = []
+
+        self.updates = 0
+        self.last_reward: float | None = None
+        self.last_td: float | None = None
+        self.last_q: float | None = None
+        self.last_actor_loss: float | None = None
+        self.last_critic_loss: float | None = None
+        self.last_entropy: float | None = None
+        self.last_alpha: float = init_alpha
+        self.last_breakdown: dict[str, float] = {}
+        self.last_rnd_loss: float | None = None
+
+    @classmethod
+    def create(
+        cls,
+        rng: np.random.Generator,
+        inputs: int,
+        cfg: ApexConfig,
+        device: str = "cpu",
+    ) -> ApexBrain:
+        seed = int(rng.integers(0, 2**31 - 1))
+        prev_state = torch.random.get_rng_state()
+        torch.manual_seed(seed)
+        try:
+            brain = cls(
+                inputs=inputs,
+                hidden=tuple(cfg.hidden),
+                frame_stack=cfg.frame_stack,
+                buffer_size=cfg.buffer_size,
+                lr=cfg.lr,
+                alpha=cfg.alpha,
+                device=device,
+            )
+        finally:
+            torch.random.set_rng_state(prev_state)
+        return brain
+
+    def to(self, device: str) -> ApexBrain:
+        if device == self.device:
+            return self
+        self.device = device
+        self.actor.to(device)
+        self.q1.to(device)
+        self.q2.to(device)
+        self.q1_target.to(device)
+        self.q2_target.to(device)
+        self.rnd.to(device)
+        self.log_alpha = self.log_alpha.detach().to(device).requires_grad_(True)
+        self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
+        return self
+
+    def sync_lr(self, lr: float) -> None:
+        if abs(lr - self._lr) < 1e-12:
+            return
+        self._lr = float(lr)
+        for opt in (self.actor_opt, self.critic_opt, self.alpha_opt, self.rnd_opt):
+            for group in opt.param_groups:
+                group["lr"] = self._lr
+
+    @property
+    def enabled_units(self) -> int:
+        return sum(self.hidden)
+
+    @property
+    def total_weights(self) -> int:
+        return sum(
+            p.numel()
+            for mod in (self.actor, self.q1, self.q2)
+            for p in mod.parameters()
+        )
+
+    @property
+    def plastic_weights(self) -> int:
+        return self.total_weights
+
+    def mute(self, layer: int, index: int) -> None:
+        raise ValueError("Muting individual units is not supported on Apex SAC brains")
+
+    def spawn(self, rng: np.random.Generator, mutation: float) -> ApexBrain:
+        # Solo persistent mind does not reproduce/clone.
+        return self
+
+    def reset_episode_buffer(self) -> None:
+        self.frames.clear()
+        self.pending_state = None
+        self.pending_action = None
+        self.pending_comps = None
+
+    def stack_obs(self, obs: np.ndarray, *, mutate: bool = True) -> np.ndarray:
+        vec = np.asarray(obs, dtype=np.float32)
+        if not mutate:
+            if not self.frames:
+                return np.tile(vec, self.frame_stack)
+            items = list(self.frames)[-(self.frame_stack - 1) :] if self.frame_stack > 1 else []
+            while len(items) < self.frame_stack - 1:
+                items.insert(0, vec)
+            return np.concatenate([*items, vec], axis=0)
+        if not self.frames:
+            for _ in range(self.frame_stack):
+                self.frames.append(vec.copy())
+        else:
+            self.frames.append(vec.copy())
+        return np.concatenate(list(self.frames), axis=0)
+
+    def current_alpha(self, cfg: ApexConfig) -> float:
+        if cfg.auto_alpha:
+            return float(self.log_alpha.exp().item())
+        return float(cfg.alpha)
+
+    def score_components_scalar(
+        self,
+        comps: np.ndarray,
+        next_state: np.ndarray,
+        cfg: ApexConfig,
+    ) -> tuple[float, dict[str, float]]:
+        """Evaluate live reward for a single transition, skipping zero-weighted terms completely."""
+        rw = cfg.rewards
+        total = 0.0
+        breakdown: dict[str, float] = {}
+        if rw.energy != 0.0:
+            val = float(rw.energy * comps[0])
+            total += val
+            breakdown["energy"] = round(val, 4)
+        if rw.death_penalty != 0.0:
+            val = float(-rw.death_penalty * comps[1])
+            total += val
+            if val != 0.0:
+                breakdown["death_penalty"] = round(val, 4)
+        if rw.survival_bonus != 0.0:
+            val = float(rw.survival_bonus * comps[2])
+            total += val
+            breakdown["survival_bonus"] = round(val, 4)
+        if rw.forage_shaping != 0.0:
+            val = float(rw.forage_shaping * (cfg.gamma * comps[4] - comps[3]))
+            total += val
+            breakdown["forage_shaping"] = round(val, 4)
+        if rw.collision_penalty != 0.0:
+            val = float(-rw.collision_penalty * comps[5])
+            total += val
+            if val != 0.0:
+                breakdown["collision_penalty"] = round(val, 4)
+        if rw.effort_penalty != 0.0:
+            val = float(-rw.effort_penalty * comps[6])
+            total += val
+            breakdown["effort_penalty"] = round(val, 4)
+        if rw.novelty_bonus != 0.0:
+            with torch.no_grad():
+                ns = torch.as_tensor(next_state[None, :], dtype=torch.float32, device=self.device)
+                err = self.rnd.intrinsic_error(ns)
+                std = math.sqrt(self.rnd.m2 / max(1.0, self.rnd.count)) + 1e-6
+                norm = float(torch.clamp(err / std, 0.0, 5.0).item())
+            val = float(rw.novelty_bonus * norm)
+            total += val
+            breakdown["novelty_bonus"] = round(val, 4)
+        return total, breakdown
+
+    def _batch_rewards(
+        self,
+        comps: torch.Tensor,
+        next_obs: torch.Tensor,
+        cfg: ApexConfig,
+    ) -> torch.Tensor:
+        rw = cfg.rewards
+        reward = torch.zeros(comps.shape[0], dtype=torch.float32, device=self.device)
+        if rw.energy != 0.0:
+            reward = reward + rw.energy * comps[:, 0]
+        if rw.death_penalty != 0.0:
+            reward = reward - rw.death_penalty * comps[:, 1]
+        if rw.survival_bonus != 0.0:
+            reward = reward + rw.survival_bonus * comps[:, 2]
+        if rw.forage_shaping != 0.0:
+            reward = reward + rw.forage_shaping * (cfg.gamma * comps[:, 4] - comps[:, 3])
+        if rw.collision_penalty != 0.0:
+            reward = reward - rw.collision_penalty * comps[:, 5]
+        if rw.effort_penalty != 0.0:
+            reward = reward - rw.effort_penalty * comps[:, 6]
+        if rw.novelty_bonus != 0.0:
+            raw_err = self.rnd.intrinsic_error(next_obs)
+            rnd_loss = raw_err.mean()
+            self.rnd_opt.zero_grad(set_to_none=True)
+            rnd_loss.backward()
+            nn.utils.clip_grad_norm_(self.rnd.predictor.parameters(), GRAD_CLIP_NORM)
+            self.rnd_opt.step()
+            self.last_rnd_loss = float(rnd_loss.item())
+            reward = reward + rw.novelty_bonus * self.rnd.normalize(raw_err)
+        else:
+            self.last_rnd_loss = None
+        return reward
+
+    def act(
+        self,
+        state: np.ndarray,
+        rng: np.random.Generator,
+        cfg: ApexConfig,
+        *,
+        deterministic: bool = False,
+    ) -> np.ndarray:
+        self.to(self.device)
+        st = torch.as_tensor(state[None, :], dtype=torch.float32, device=self.device)
+        with torch.no_grad():
+            if not deterministic and self.buffer.size < cfg.learning_starts:
+                action_np = rng.uniform(-1.0, 1.0, size=OUTPUTS).astype(np.float32)
+                act_t = torch.as_tensor(action_np[None, :], dtype=torch.float32, device=self.device)
+                q_val = torch.minimum(self.q1(st, act_t), self.q2(st, act_t)).item()
+            else:
+                eps_np = rng.standard_normal((1, OUTPUTS)).astype(np.float32)
+                eps = torch.as_tensor(eps_np, dtype=torch.float32, device=self.device)
+                sampled, log_prob, mean_action = self.actor.sample(st, noise=eps)
+                chosen = mean_action if deterministic else sampled
+                q_val = torch.minimum(self.q1(st, chosen), self.q2(st, chosen)).item()
+                self.last_entropy = float((-log_prob).item())
+                action_np = chosen[0].cpu().numpy().astype(np.float32)
+        self.last_q = float(q_val)
+        self.last_alpha = self.current_alpha(cfg)
+        self.episode_q_sum += float(q_val)
+        self.episode_steps += 1
+        return action_np
+
+    def finish_transition(
+        self,
+        *,
+        next_state: np.ndarray,
+        phi_next: float,
+        done: bool,
+        cfg: ApexConfig,
+        rng: np.random.Generator,
+        frozen: bool = False,
+    ) -> None:
+        if self.pending_state is None or self.pending_action is None or self.pending_comps is None:
+            return
+        comps = self.pending_comps.copy()
+        comps[4] = 0.0 if done else float(phi_next)
+        if done:
+            comps[1] = 1.0
+            comps[2] = 0.0
+        reward, breakdown = self.score_components_scalar(comps, next_state, cfg)
+        self.last_reward = reward
+        self.last_breakdown = breakdown
+        self.episode_return += reward
+        self.buffer.add(self.pending_state, self.pending_action, comps, next_state, done)
+        self.pending_state = None
+        self.pending_action = None
+        self.pending_comps = None
+        if not frozen and cfg.updates_per_step > 0 and self.buffer.size >= cfg.learning_starts:
+            self.train_steps(cfg, rng)
+
+    def train_steps(self, cfg: ApexConfig, rng: np.random.Generator) -> None:
+        self.sync_lr(cfg.lr)
+        batch = min(cfg.batch_size, self.buffer.size)
+        for _ in range(cfg.updates_per_step):
+            obs, actions, comps, next_obs, dones = self.buffer.sample(batch, rng, self.device)
+            rewards = self._batch_rewards(comps, next_obs, cfg)
+            alpha = (
+                self.log_alpha.exp().detach()
+                if cfg.auto_alpha
+                else torch.tensor(cfg.alpha, dtype=torch.float32, device=self.device)
+            )
+
+            # 1. Critic update (twin clipped Q-targets)
+            with torch.no_grad():
+                eps_next = torch.as_tensor(
+                    rng.standard_normal((batch, OUTPUTS)).astype(np.float32), device=self.device
+                )
+                next_action, next_log_prob, _ = self.actor.sample(next_obs, noise=eps_next)
+                q1_next = self.q1_target(next_obs, next_action)
+                q2_next = self.q2_target(next_obs, next_action)
+                min_q_next = torch.minimum(q1_next, q2_next) - alpha * next_log_prob
+                target_q = rewards + cfg.gamma * (1.0 - dones) * min_q_next
+
+            q1_pred = self.q1(obs, actions)
+            q2_pred = self.q2(obs, actions)
+            td_err = (target_q - 0.5 * (q1_pred + q2_pred)).detach().abs().mean()
+            critic_loss = F.mse_loss(q1_pred, target_q) + F.mse_loss(q2_pred, target_q)
+
+            self.critic_opt.zero_grad(set_to_none=True)
+            critic_loss.backward()
+            nn.utils.clip_grad_norm_(
+                [*self.q1.parameters(), *self.q2.parameters()], GRAD_CLIP_NORM
+            )
+            self.critic_opt.step()
+
+            # 2. Actor update (reparameterization gradient through Q1 & Q2)
+            for p in (*self.q1.parameters(), *self.q2.parameters()):
+                p.requires_grad_(False)
+            eps_pi = torch.as_tensor(
+                rng.standard_normal((batch, OUTPUTS)).astype(np.float32), device=self.device
+            )
+            pi_action, log_prob, _ = self.actor.sample(obs, noise=eps_pi)
+            q_pi = torch.minimum(self.q1(obs, pi_action), self.q2(obs, pi_action))
+            actor_loss = (alpha * log_prob - q_pi).mean()
+
+            self.actor_opt.zero_grad(set_to_none=True)
+            actor_loss.backward()
+            nn.utils.clip_grad_norm_(self.actor.parameters(), GRAD_CLIP_NORM)
+            self.actor_opt.step()
+            for p in (*self.q1.parameters(), *self.q2.parameters()):
+                p.requires_grad_(True)
+
+            # 3. Auto-entropy temperature update
+            if cfg.auto_alpha:
+                alpha_loss = -(self.log_alpha * (log_prob.detach() + self.target_entropy)).mean()
+                self.alpha_opt.zero_grad(set_to_none=True)
+                alpha_loss.backward()
+                self.alpha_opt.step()
+                with torch.no_grad():
+                    self.log_alpha.clamp_(-7.0, 2.0)
+
+            # 4. Polyak soft target update
+            tau = cfg.tau
+            with torch.no_grad():
+                for p, p_targ in zip(self.q1.parameters(), self.q1_target.parameters(), strict=True):
+                    p_targ.data.lerp_(p.data, tau)
+                for p, p_targ in zip(self.q2.parameters(), self.q2_target.parameters(), strict=True):
+                    p_targ.data.lerp_(p.data, tau)
+
+            self.updates += 1
+            self.last_critic_loss = float(critic_loss.item())
+            self.last_actor_loss = float(actor_loss.item())
+            self.last_td = float(td_err.item())
+            self.last_entropy = float((-log_prob.detach()).mean().item())
+            self.last_alpha = self.current_alpha(cfg)
+
+    def complete_episode(self, tick: int) -> dict[str, Any]:
+        duration = max(1, tick - self.episode_start_tick)
+        record = {
+            "episode": self.episode,
+            "start_tick": self.episode_start_tick,
+            "end_tick": tick,
+            "steps": duration,
+            "meals": self.episode_meals,
+            "spores": self.episode_spores,
+            "poisons": self.episode_poisons,
+            "total_return": round(self.episode_return, 3),
+            "mean_q": round(self.episode_q_sum / max(1, self.episode_steps), 3),
+            "alpha": round(self.last_alpha, 4),
+            "updates": self.updates,
+        }
+        self.episodes.append(record)
+        if len(self.episodes) > MAX_EPISODE_LOG:
+            del self.episodes[:-MAX_EPISODE_LOG]
+        self.episode += 1
+        self.episode_start_tick = tick
+        self.episode_return = 0.0
+        self.episode_meals = 0
+        self.episode_spores = 0
+        self.episode_poisons = 0
+        self.episode_q_sum = 0.0
+        self.episode_steps = 0
+        self.reset_episode_buffer()
+        return record
+
+    def telemetry(self, tick: int) -> dict[str, Any]:
+        recent = self.episodes[-10:]
+        return {
+            "episode": self.episode,
+            "episode_steps": max(0, tick - self.episode_start_tick),
+            "episode_return": round(self.episode_return, 3),
+            "episode_meals": self.episode_meals,
+            "episode_poisons": self.episode_poisons,
+            "buffer_size": self.buffer.size,
+            "buffer_capacity": self.buffer.capacity,
+            "updates": self.updates,
+            "alpha": round(self.last_alpha, 4),
+            "q_value": None if self.last_q is None else round(self.last_q, 3),
+            "actor_loss": None if self.last_actor_loss is None else round(self.last_actor_loss, 4),
+            "critic_loss": (
+                None if self.last_critic_loss is None else round(self.last_critic_loss, 4)
+            ),
+            "entropy": None if self.last_entropy is None else round(self.last_entropy, 3),
+            "rnd_loss": None if self.last_rnd_loss is None else round(self.last_rnd_loss, 4),
+            "reward_breakdown": dict(self.last_breakdown),
+            "recent_mean_steps": (
+                round(sum(e["steps"] for e in recent) / len(recent), 1) if recent else 0.0
+            ),
+            "recent_mean_return": (
+                round(sum(e["total_return"] for e in recent) / len(recent), 2) if recent else 0.0
+            ),
+            "best_steps": max((e["steps"] for e in self.episodes), default=0),
+            "episodes": self.episodes[-60:],
+        }
+
+    def inspect_dict(self, obs: np.ndarray, device: str = "cpu") -> dict[str, Any]:
+        """Lightweight read-only actor/critic snapshot (no node-edge graph for large SAC nets)."""
+        self.to(device)
+        stacked = self.stack_obs(obs, mutate=False)
+        st = torch.as_tensor(stacked[None, :], dtype=torch.float32, device=self.device)
+        with torch.no_grad():
+            mu, _ = self.actor(st)
+            mean_action = torch.tanh(mu)
+            q_val = torch.minimum(self.q1(st, mean_action), self.q2(st, mean_action)).item()
+
+        return {
+            "inputs": [round(float(v), 3) for v in obs],
+            "layers": [],
+            "outputs": [round(float(v), 3) for v in mean_action[0].cpu().numpy()],
+            "muted": [],
+            "activation": f"SAC [{', '.join(map(str, self.hidden))}] ×3 · stack {self.frame_stack}",
+            "connections": [],
+            "value": round(float(q_val), 3),
+            "params": self.total_weights,
+            "plastic": self.plastic_weights,
+        }
+
+    def to_state(self) -> dict[str, Any]:
+        return {
+            "apex": True,
+            "inputs": self.inputs,
+            "hidden": list(self.hidden),
+            "frame_stack": self.frame_stack,
+            "lr": self._lr,
+            "log_alpha": float(self.log_alpha.detach().item()),
+            "actor": _encode_state_dict(self.actor.state_dict()),
+            "q1": _encode_state_dict(self.q1.state_dict()),
+            "q2": _encode_state_dict(self.q2.state_dict()),
+            "q1_target": _encode_state_dict(self.q1_target.state_dict()),
+            "q2_target": _encode_state_dict(self.q2_target.state_dict()),
+            "rnd": _encode_state_dict(self.rnd.state_dict()),
+            "rnd_stats": self.rnd.stats_dict(),
+            "actor_opt": _encode_opt_state(self.actor_opt),
+            "critic_opt": _encode_opt_state(self.critic_opt),
+            "alpha_opt": _encode_opt_state(self.alpha_opt),
+            "rnd_opt": _encode_opt_state(self.rnd_opt),
+            "buffer": self.buffer.to_state(),
+            "frames": [f.tolist() for f in self.frames],
+            "pending_state": None if self.pending_state is None else self.pending_state.tolist(),
+            "pending_action": None if self.pending_action is None else self.pending_action.tolist(),
+            "pending_comps": None if self.pending_comps is None else self.pending_comps.tolist(),
+            "episode": self.episode,
+            "episode_start_tick": self.episode_start_tick,
+            "episode_return": self.episode_return,
+            "episode_meals": self.episode_meals,
+            "episode_spores": self.episode_spores,
+            "episode_poisons": self.episode_poisons,
+            "episode_q_sum": self.episode_q_sum,
+            "episode_steps": self.episode_steps,
+            "episodes": list(self.episodes),
+            "updates": self.updates,
+            "last_reward": self.last_reward,
+            "last_td": self.last_td,
+            "last_q": self.last_q,
+            "last_actor_loss": self.last_actor_loss,
+            "last_critic_loss": self.last_critic_loss,
+            "last_entropy": self.last_entropy,
+            "last_alpha": self.last_alpha,
+            "last_breakdown": dict(self.last_breakdown),
+            "last_rnd_loss": self.last_rnd_loss,
+        }
+
+    @classmethod
+    def from_state(
+        cls,
+        data: dict[str, Any],
+        *,
+        inputs: int,
+        cfg: ApexConfig,
+        device: str = "cpu",
+    ) -> ApexBrain:
+        if not data.get("apex"):
+            raise ValueError("Invalid Apex brain state")
+        hidden = tuple(cfg.hidden)
+        if int(data["inputs"]) != inputs or tuple(data["hidden"]) != hidden:
+            raise ValueError("Apex brain dimensions do not match settings")
+        if int(data["frame_stack"]) != cfg.frame_stack:
+            raise ValueError("Apex frame_stack does not match settings")
+        brain = cls(
+            inputs=inputs,
+            hidden=hidden,
+            frame_stack=cfg.frame_stack,
+            buffer_size=cfg.buffer_size,
+            lr=cfg.lr,
+            alpha=math.exp(float(data.get("log_alpha", math.log(max(1e-4, cfg.alpha))))),
+            device=device,
+        )
+        brain.actor.load_state_dict(_decode_state_dict(data["actor"]))
+        brain.q1.load_state_dict(_decode_state_dict(data["q1"]))
+        brain.q2.load_state_dict(_decode_state_dict(data["q2"]))
+        brain.q1_target.load_state_dict(_decode_state_dict(data["q1_target"]))
+        brain.q2_target.load_state_dict(_decode_state_dict(data["q2_target"]))
+        brain.rnd.load_state_dict(_decode_state_dict(data["rnd"]))
+        brain.rnd.load_stats(data.get("rnd_stats", {}))
+        _decode_opt_state(brain.actor_opt, data.get("actor_opt"))
+        _decode_opt_state(brain.critic_opt, data.get("critic_opt"))
+        _decode_opt_state(brain.alpha_opt, data.get("alpha_opt"))
+        _decode_opt_state(brain.rnd_opt, data.get("rnd_opt"))
+        brain.sync_lr(cfg.lr)
+        brain.buffer = ComponentReplayBuffer.from_state(
+            data.get("buffer", {}), cfg.buffer_size, brain.state_dim
+        )
+        brain.frames = deque(
+            (np.asarray(f, dtype=np.float32) for f in data.get("frames", ())),
+            maxlen=cfg.frame_stack,
+        )
+        ps = data.get("pending_state")
+        pa = data.get("pending_action")
+        pc = data.get("pending_comps")
+        brain.pending_state = None if ps is None else np.asarray(ps, dtype=np.float32)
+        brain.pending_action = None if pa is None else np.asarray(pa, dtype=np.float32)
+        brain.pending_comps = None if pc is None else np.asarray(pc, dtype=np.float32)
+        brain.episode = int(data.get("episode", 1))
+        brain.episode_start_tick = int(data.get("episode_start_tick", 0))
+        brain.episode_return = float(data.get("episode_return", 0.0))
+        brain.episode_meals = int(data.get("episode_meals", 0))
+        brain.episode_spores = int(data.get("episode_spores", 0))
+        brain.episode_poisons = int(data.get("episode_poisons", 0))
+        brain.episode_q_sum = float(data.get("episode_q_sum", 0.0))
+        brain.episode_steps = int(data.get("episode_steps", 0))
+        brain.episodes = list(data.get("episodes", ()))
+        brain.updates = int(data.get("updates", 0))
+        brain.last_reward = data.get("last_reward")
+        brain.last_td = data.get("last_td")
+        brain.last_q = data.get("last_q")
+        brain.last_actor_loss = data.get("last_actor_loss")
+        brain.last_critic_loss = data.get("last_critic_loss")
+        brain.last_entropy = data.get("last_entropy")
+        brain.last_alpha = float(data.get("last_alpha", cfg.alpha))
+        brain.last_breakdown = dict(data.get("last_breakdown", {}))
+        brain.last_rnd_loss = data.get("last_rnd_loss")
+        return brain

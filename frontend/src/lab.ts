@@ -8,10 +8,21 @@ export type BuiltinKind = "hybrid" | "predictive" | "adaptive" | "instinct";
 export type HybridLearner = "adaptive" | "predictive";
 export type Kind = string;
 export type Environment =
-  "pond" | "archipelago" | "seasonal" | "tidal" | "veil";
+  "pond" | "archipelago" | "seasonal" | "tidal" | "veil" | "arena";
 export type FoodKind = "algae" | "spores" | "poison";
 export type Activation = "tanh" | "relu";
 export type Plasticity = "output" | "all";
+export type PresetMode = "easy" | "medium" | "hard";
+
+export type Preset = {
+  id: string;
+  name: string;
+  mode: PresetMode;
+  summary: string;
+  environment: Environment;
+  settings: Record<string, unknown>;
+  source: "builtin" | "file" | "session";
+};
 
 export const MAX_LAYERS = 4;
 export const MAX_UNITS = 128;
@@ -27,14 +38,15 @@ export const KIND_COLORS: Record<
   string,
   { ui: string; chart: string; pond: number }
 > = {
-  hybrid: { ui: "#13734a", chart: "#189962", pond: 0x4ef0a8 },
+  apex: { ui: "#0d7c58", chart: "#10b981", pond: 0x34f5a8 },
+  hybrid: { ui: "#b8236b", chart: "#d63384", pond: 0xff70b8 },
   predictive: { ui: "#6243c2", chart: "#7c5ce6", pond: 0xb197ff },
   adaptive: { ui: "#046577", chart: "#058e88", pond: 0x61dfeb },
   instinct: { ui: "#a0481d", chart: "#df7036", pond: 0xffb47c },
 };
 
 const CUSTOM_PALETTE = [
-  { ui: "#a33b72", chart: "#c44b8b", pond: 0xf284c0 },
+  { ui: "#13734a", chart: "#189962", pond: 0x4ef0a8 },
   { ui: "#8a5a00", chart: "#c4841d", pond: 0xffd166 },
   { ui: "#2d5a88", chart: "#3b82c4", pond: 0x7bc2ff },
 ];
@@ -91,6 +103,68 @@ export type CustomConfig = {
   count: number;
   brain: string;
   params: Record<string, unknown>;
+};
+
+export type ApexRewardConfig = {
+  energy: number;
+  death_penalty: number;
+  survival_bonus: number;
+  forage_shaping: number;
+  novelty_bonus: number;
+  collision_penalty: number;
+  effort_penalty: number;
+};
+
+export type ApexConfig = {
+  count: number;
+  hidden: number[];
+  frame_stack: number;
+  buffer_size: number;
+  lr: number;
+  gamma: number;
+  tau: number;
+  alpha: number;
+  auto_alpha: boolean;
+  batch_size: number;
+  updates_per_step: number;
+  learning_starts: number;
+  rewards: ApexRewardConfig;
+};
+
+export type ApexEpisode = {
+  episode: number;
+  start_tick: number;
+  end_tick: number;
+  steps: number;
+  meals: number;
+  spores: number;
+  poisons: number;
+  total_return: number;
+  mean_q: number;
+  alpha: number;
+  updates: number;
+};
+
+export type ApexTelemetry = {
+  episode: number;
+  episode_steps: number;
+  episode_return: number;
+  episode_meals: number;
+  episode_poisons: number;
+  buffer_size: number;
+  buffer_capacity: number;
+  updates: number;
+  alpha: number;
+  q_value: number | null;
+  actor_loss: number | null;
+  critic_loss: number | null;
+  entropy: number | null;
+  rnd_loss: number | null;
+  reward_breakdown: Record<string, number>;
+  recent_mean_steps: number;
+  recent_mean_return: number;
+  best_steps: number;
+  episodes: ApexEpisode[];
 };
 
 export type Conditions = {
@@ -182,6 +256,7 @@ export type Settings = Conditions & {
   adaptive: AdaptiveConfig;
   predictive: PredictiveConfig;
   hybrid: HybridConfig;
+  apex: ApexConfig;
   custom: Record<string, CustomConfig>;
 } & Record<
     | "seed"
@@ -206,6 +281,7 @@ export type Frame = {
   paused: boolean;
   revision: number;
   settings: Settings;
+  presets: Preset[];
   registered_brains: string[];
   width: number;
   height: number;
@@ -230,6 +306,7 @@ export type Frame = {
   selected: number | null;
   brain: Brain | null;
   equations: Equations | null;
+  apex: ApexTelemetry | null;
   metrics: Metric;
 };
 

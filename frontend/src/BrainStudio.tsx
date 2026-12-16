@@ -413,15 +413,15 @@ function ArchitectureDiagram({
             width={52}
             height={52}
             rx={6}
-            fill="#13734a"
+            fill="#b8236b"
             fillOpacity={0.12}
-            stroke="#13734a"
+            stroke="#b8236b"
             strokeWidth={1.8}
           />
-          <text y={-5} textAnchor="middle" className="diag-num" fill="#13734a">
+          <text y={-5} textAnchor="middle" className="diag-num" fill="#b8236b">
             + β·μ
           </text>
-          <text y={10} textAnchor="middle" className="diag-sub" fill="#13734a">
+          <text y={10} textAnchor="middle" className="diag-sub" fill="#b8236b">
             β={cfg.beta.toFixed(2)}
           </text>
           <text y={38} textAnchor="middle" className="diag-sub">

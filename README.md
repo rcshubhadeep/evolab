@@ -35,8 +35,8 @@ uv run evolab serve
 
 Open [EvoLab](http://127.0.0.1:8000). Each tab runs its own pond.
 The browser starts in Seasonal Lagoon with signals enabled. The CLI and
-Python default to Open Pond. Use `--config configs/signals.json` on the
-command line to match a fresh browser tab.
+Python default to Open Pond. Use `--preset signals` (or `--config configs/signals.json`)
+on the command line to match a fresh browser tab.
 Click **Snapshot** to save your run before refreshing, resetting, or
 closing the tab.
 
@@ -107,7 +107,7 @@ they use the same layer sizes and activation function.
 | Instinct (amber) | Uses the weights it was born with for its entire life. |
 | Adaptive (teal) | Uses REINFORCE to strengthen recent actions after a meal. Poison reverses the update. |
 | Predictive (violet) | Estimates future energy gains. At the next observation, a TD(λ) actor-critic uses the prediction error to update the estimate and the policy. |
-| Hybrid (green) | Adds the output of an Adaptive or Predictive network to a fixed Instinct policy. The inherited value `beta` scales the learner's contribution from 0 to 1. |
+| Hybrid (rose) | Adds the output of an Adaptive or Predictive network to a fixed Instinct policy. The inherited value `beta` scales the learner's contribution from 0 to 1. |
 
 For Predictive swimmers, the reward for a step is the meal value minus
 the energy spent that step. You can inspect a swimmer's equations and look up
@@ -187,13 +187,13 @@ ten. A single layer of eight becomes one layer of 80. The separate
 and 40 in each pathway. Both setups use 30 signs plus silence. The **10×**
 playback button only changes how fast the simulation runs.
 
-For a longer 10× run, open **Presets & conditions** and choose **Trial ·
-Veil Basin · 10× · Lower costs**. It starts six swimmers of each type
-with meal memory. The learning updates are one tenth as large as in the
-four-founder trial. Energy costs are lower too. The same setup runs headlessly.
+For a longer 10× run, open **Presets & conditions** and choose **Veil Basin ·
+10× Lower Costs** under **Easy mode** (or pass `--preset veil-10x-low-cost` on
+the CLI). It starts six swimmers of each type with meal memory, 0.1× learning
+updates, and lower energy costs.
 
 ```sh
-uv run evolab run --config configs/veil-10x-low-cost.json --steps 14400
+uv run evolab run --preset veil-10x-low-cost --steps 14400
 ```
 
 **Export JSON** saves the brain settings, sign count and starting counts to
@@ -201,6 +201,37 @@ uv run evolab run --config configs/veil-10x-low-cost.json --steps 14400
 using **Import JSON**. The importer keeps the current sign count. You can
 also pass the file to `uv run evolab run --config evolab-brains.json`.
 Use **Snapshot** to keep the habitat and the swimmers' current state as well.
+
+## Difficulty modes and presets
+
+Presets are grouped into **Easy**, **Medium**, and **Hard** modes across the
+browser (**Presets & conditions**), CLI (`evolab presets`, `--preset`),
+WebSocket API (`frame["presets"]`, `{"op":"reset","preset":...}`), and Python
+(`list_presets`, `preset_settings`).
+
+| Mode | Purpose | Built-in presets |
+| --- | --- | --- |
+| **Easy** | Forgiving energy budgets and steadier worlds for observing baseline dynamics. | `pond`, `seasonal-moderate`, `signals`, `night-reef-low-cost`, `veil-10x-low-cost` |
+| **Medium** | Balanced selection pressure with obstacles, currents, shifting seasons, or larger brains. | `archipelago`, `seasonal`, `tidal`, `predictive`, `hybrid`, `veil` |
+| **Hard** | Harsh conditions, tight energy budgets, or demanding 10× networks where lineages can collapse. | `conditions`, `night-reef`, `signals-10x`, `veil-10x` |
+
+You can add your own presets to any mode **without writing code**:
+
+- **Folder drop**: place `.json` files in `presets/easy/`, `presets/medium/`, or
+  `presets/hard/` (auto-discovered from the current working directory), or pass
+  `--presets-dir path/to/folder` to `evolab presets`, `run`, `inspect`,
+  `explain`, or `serve`.
+- **Browser UI**: open **Presets & conditions** and use **Save current** (adds
+  to the session or downloads a shareable JSON file) or **Import JSON**.
+
+```sh
+uv run evolab presets
+uv run evolab presets --mode hard
+uv run evolab run --preset night-reef-low-cost --steps 1000
+```
+
+See the [CLI, WebSocket, and Python guide](docs/worlds.md) for the full preset
+table, wrapped JSON schema, and WebSocket `register_preset` message.
 
 ## Habitats
 

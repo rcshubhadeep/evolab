@@ -17,6 +17,7 @@ import {
   type Kind,
 } from "./lab";
 import { EquationPanel } from "./Equations";
+import { ApexTelemetryPanel } from "./ApexPanel";
 
 export function Cell({ kind }: { kind: Kind }) {
   const cls = kindClass(kind);
@@ -183,7 +184,13 @@ function NetworkMap({
   const inputLabels = [
     ...(settings.environment === "pond" || settings.environment === "veil"
       ? labels
-      : mixedLabels.slice(0, settings.environment === "archipelago" ? 12 : 9)),
+      : mixedLabels.slice(
+          0,
+          settings.environment === "archipelago" ||
+            settings.environment === "arena"
+            ? 12
+            : 9,
+        )),
     ...(settings.poison_rate && settings.environment !== "veil"
       ? ["Tox L", "Tox F", "Tox R"]
       : []),
@@ -514,46 +521,71 @@ export function Inspector({ frame: f }: { frame: Frame }) {
           )}
           <div className="sectionTitle divider">
             <Network />
-            Neural activity
+            {s.kind === "apex" ? "Deep RL (SAC)" : "Neural activity"}
           </div>
-          {f.paused && (
-            <div className="decisions" aria-live="polite">
-              <div>
-                <strong>{comparison?.label ?? "Before noise"}</strong>
-                <span>{comparison ? "Before → Now" : "Now"}</span>
-              </div>
-              {f.brain.outputs.map((v, j) => (
-                <div key={j}>
-                  <span>{outputs[j]}</span>
-                  <code>
-                    {comparison && (
-                      <span>{comparison.outputs[j].toFixed(4)} → </span>
-                    )}
-                    {v.toFixed(4)}
-                  </code>
+          {s.kind === "apex" && f.apex ? (
+            <>
+              <div className="decisions" aria-live="polite">
+                <div>
+                  <strong>{f.paused ? (comparison?.label ?? "Policy mean") : "Policy mean"}</strong>
+                  <span>{f.paused && comparison ? "Before → Now" : "Action"}</span>
                 </div>
-              ))}
-            </div>
-          )}
-          <NetworkMap brain={f.brain} id={s.id} settings={f.settings} />
-          {!f.paused && f.brain.connections.length > 0 && (
-            <div className="legend">
-              <span>
-                <i className="adaptive" />
-                Positive
-              </span>
-              <span>
-                <i className="instinct" />
-                Negative
-              </span>
-            </div>
-          )}
-          {f.brain.layers.length > 0 && (
-            <small className="tip">
-              {f.paused
-                ? "Click any hidden neuron to mute it and compare outputs."
-                : "Pause to compare decisions or mute a hidden neuron."}
-            </small>
+                {f.brain.outputs.map((v, j) => (
+                  <div key={j}>
+                    <span>{outputs[j]}</span>
+                    <code>
+                      {f.paused && comparison && (
+                        <span>{comparison.outputs[j].toFixed(4)} → </span>
+                      )}
+                      {v.toFixed(4)}
+                    </code>
+                  </div>
+                ))}
+              </div>
+              <ApexTelemetryPanel apex={f.apex} params={f.brain.params} />
+            </>
+          ) : (
+            <>
+              {f.paused && (
+                <div className="decisions" aria-live="polite">
+                  <div>
+                    <strong>{comparison?.label ?? "Before noise"}</strong>
+                    <span>{comparison ? "Before → Now" : "Now"}</span>
+                  </div>
+                  {f.brain.outputs.map((v, j) => (
+                    <div key={j}>
+                      <span>{outputs[j]}</span>
+                      <code>
+                        {comparison && (
+                          <span>{comparison.outputs[j].toFixed(4)} → </span>
+                        )}
+                        {v.toFixed(4)}
+                      </code>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <NetworkMap brain={f.brain} id={s.id} settings={f.settings} />
+              {!f.paused && f.brain.connections.length > 0 && (
+                <div className="legend">
+                  <span>
+                    <i className="adaptive" />
+                    Positive
+                  </span>
+                  <span>
+                    <i className="instinct" />
+                    Negative
+                  </span>
+                </div>
+              )}
+              {f.brain.layers.length > 0 && (
+                <small className="tip">
+                  {f.paused
+                    ? "Click any hidden neuron to mute it and compare outputs."
+                    : "Pause to compare decisions or mute a hidden neuron."}
+                </small>
+              )}
+            </>
           )}
           {f.equations && <EquationPanel equations={f.equations} />}
         </>
