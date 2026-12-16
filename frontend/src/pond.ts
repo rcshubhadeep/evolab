@@ -1,10 +1,9 @@
 import { drawSeabed } from "./seabed";
 import { Application, Graphics, Sprite, Texture } from "pixi.js";
-import { send, useLab, zoomBy, type Point, type Swimmer } from "./lab";
+import { kindColor, send, useLab, zoomBy, type Point, type Swimmer } from "./lab";
 
 const TAU = Math.PI * 2;
 const clamp = (x: number, max: number) => Math.max(0, Math.min(max, x));
-const colors = { instinct: 0xffb47c, adaptive: 0x61dfeb };
 
 function painted(
   w: number,
@@ -45,7 +44,7 @@ function drawSwimmer(
   scale: number,
   time: number,
 ) {
-  const color = colors[s.kind];
+  const color = kindColor(s.kind).pond;
   const dx = Math.cos(angle) * scale,
     dy = Math.sin(angle) * scale;
   const p = (a: number, b: number): Point => [
@@ -348,7 +347,7 @@ export async function mountPond(host: HTMLDivElement) {
         Math.atan2(Math.sin(diff), Math.cos(diff)) * (frame.paused ? 1 : 0.45);
       const x = t.pos[0] * sx - offsetX,
         y = t.pos[1] * sy - offsetY;
-      const color = colors[s.kind];
+      const color = kindColor(s.kind).pond;
       const angle = Math.atan2(Math.sin(t.angle) * sy, Math.cos(t.angle) * sx);
       light(x, y, 50 * scale, color, 0.26);
       if (trails) {

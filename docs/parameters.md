@@ -1,113 +1,111 @@
 # Energy, survival and inheritance
 
-In the lab, click a parameter name or **Guide** in the left panel. The
-worked example uses the current slider values. Pause first to keep a season
-or population fixed while reading. The same definitions are available offline.
+In the lab, click a parameter name or **Guide** in the left panel. The worked
+example uses the current slider values and active brain sizes. Pause first to
+keep a season or population fixed while reading. The same definitions are
+available offline:
 
 ```sh
 uv run evolab explain
 uv run evolab explain learning
-uv run evolab explain mutation --config configs/pond.json
+uv run evolab explain predictive.discount --config configs/predictive.json
 ```
 
 ```python
-from evolab.world import Settings, World
+from evolab import Settings, World
 
-world = World(Settings(environment="seasonal", learning=2))
+world = World(Settings(environment="seasonal", learning=0.5))
 print(world.state.settings.explain("learning"))
+print(world.state.settings.explain("predictive"))
 print(world.food_values)  # Energy for the next meal of each type
 ```
 
 For a WebSocket frame, use `Settings.model_validate(frame["settings"]).explain()`
 and check `frame["food_values"]`. The [world guide](worlds.md) covers launching
-each habitat and moving saves between interfaces.
+each habitat, inspecting equations, and moving snapshots between interfaces.
 
-The [optional conditions](worlds.md#experimental-conditions) are set at reset.
-Use `uv run evolab explain poison_rate`, for example. Toxic meals remove
-18 energy and reverse the direction of the Adaptive update. The learning
-cost still applies. Sensor evolution adds a per-step sight cost and lets
-the mutation slider vary inherited range and angle as well as weights.
+The [optional conditions](worlds.md#experimental-conditions) and per-type brain
+designs are set at reset. Toxic meals remove 18 energy, reversing Adaptive
+updates and giving Predictive swimmers a strong negative step reward. Sensor
+evolution adds a per-step sight cost and lets `mutation` vary inherited range
+and side angle as well as birth weights.
 
 ## How a swimmer earns a chance to reproduce
 
-Founders start with 110 energy. Every step, the swimmer moves and spends
-energy. If it eats, the meal raises its energy up to a maximum of 200.
-Adaptive swimmers then update their motor weights and pay for that update.
-Swimmers die if they finish the step at zero energy or below, or reach age
-3,600 steps. A survivor with at least 180 energy splits its energy equally
-with a child if the population is below 96.
+Founders start with 110 energy. Every step, the swimmer chooses an action,
+moves, and pays its step cost. If it eats, the meal raises its energy (or lowers
+it for poison) up to a maximum of 200. Adaptive swimmers update their plastic
+weights immediately after a meal; Predictive swimmers record the step's net
+energy change ($r = g_{\text{meal}} - c$) and apply their TD($\lambda$)
+actor-critic update on the next observation. Swimmers die at zero energy or
+below, or at age 3,600 steps. A survivor with at least 180 energy splits its
+energy equally with a child if the population is below 96.
 
-At the Open Pond defaults, a swimmer moving at speed 2 with eight enabled
-hidden neurons spends **0.192 energy per step**.
+At the Open Pond defaults (`living = 0.06`, `movement = 0.025`,
+`thinking = 0.004`, `learning = 0.2`, 6 sensors, `[8]` hidden layer), a swimmer
+moving at speed 2 spends:
 
 ```text
-living + movement × speed² + thinking × enabled neurons
-0.06   + 0.025 × 4         + 0.004 × 8                 = 0.192
+Base cost:   living + movement × speed² + thinking × enabled neurons
+             0.06   + 0.025 × 4         + 0.004 × 8                 = 0.1920
+
+Upkeep:      learning × plastic_weights / 1000
+  Instinct   (0 plastic weights):   0.2 ×  0 / 1000                 = 0.0000  → 0.1920 / step
+  Adaptive   (27 plastic weights):  0.2 × 27 / 1000                 = 0.0054  → 0.1974 / step
+  Predictive (92 plastic weights):  0.2 × 92 / 1000                 = 0.0184  → 0.2104 / step
 ```
 
-From 110 energy, one such step with an algae meal leaves an Instinct swimmer
-at **135.808** and an Adaptive swimmer at **134.808**. The difference is the
-one-unit learning cost. Starting near the cap changes this arithmetic because
-the swimmer pays for learning after the cap applies.
+Larger networks or switching `plastic` from `"output"` to `"all"` increases
+`plastic_weights` and `enabled_units`, raising both `thinking` and `learning`
+upkeep automatically.
 
-## What changes when you turn a slider
+## Live sliders
 
-The first column shows the JSON keys and Open Pond defaults. Each control
-changes the conditions in which swimmers compete. The last column describes
-possible outcomes. A single run cannot establish which strategy works best.
+The first column shows the JSON keys and Open Pond defaults.
 
 | Setting | Immediate effect | What to look for over generations |
 | --- | --- | --- |
-| `regen = 3` | Below capacity, each step has a 3/20 or 15% chance to add one item anywhere in the world. That averages three items per 20 steps while there is room. Zero stops replenishment. | Lower rates can favor efficient searches. Higher rates can support more births until space runs out. |
-| `nutrition = 26` | Each algae meal supplies 26 energy before the cap and learning cost. Its full value also scales Adaptive reinforcement. In even seasons of Seasonal Lagoon this setting pays for spores and `spore_energy` pays for algae. | Rich meals can shorten the time to reproduction. When foods differ in value, finding the richer one more often can matter more than total meals. |
-| `living = 0.06` | Every swimmer spends 0.06 per step on basic upkeep, or 6 over 100 steps. | Higher upkeep leaves less time between meals. Reliable feeding can matter more than an occasional large gain. |
-| `movement = 0.025` | Swimming costs 0.025 at speed 1 and 0.1 at speed 2 per step. The current adds no cost. | Fast swimmers need to find enough extra food to offset their higher costs. Increasing this value may favor slower swimming. |
-| `thinking = 0.004` | Each enabled hidden neuron costs 0.004 per step, even at zero activation. Muting one reduces the total from 0.032 to 0.028 and can change behavior. | All newborns have eight enabled neurons. Higher costs put both types under pressure to feed. This model cannot evolve fewer neurons or inherit a muted neuron. |
-| `learning = 1` | Adaptive swimmers spend 1 per successful meal. Zero makes updates free. The update strength still depends on the gross meal value. Instinct swimmers pay nothing. | Higher costs can favor Instinct unless Adaptive swimmers gain enough from changed behavior. If the charge exceeds the meal value, even a successful meal costs the Adaptive swimmer energy. |
-| `mutation = 0.06` | At birth each inherited weight and bias gets an independent random change from a Gaussian distribution centered on zero with standard deviation 0.06. Roughly 68% of changes fall within ±0.06. | Larger changes increase variation and can disrupt successful behavior. Zero preserves the parent's starting network exactly. It leaves exploration noise and competition in place. |
+| `food = 115` | Maximum number of food items in the world. Raising adds food immediately; lowering trims excess. | Higher capacity supports early births until regrowth becomes the bottleneck. |
+| `regen = 3` | Below capacity, each step has a `regen / 20` (15%) chance to add one item. Zero stops replenishment. | Scarce regrowth favors energy-efficient foraging; faster regrowth supports costlier brains. |
+| `nutrition = 26` | Energy per algae meal before the 200 cap. Also scales Adaptive reinforcement and Predictive step reward. Swaps with `spore_energy` in even seasons of Seasonal Lagoon. | Richer meals shorten time to reproduction. |
+| `spore_energy = 12` | Energy per spore meal in mixed habitats. Swaps with `nutrition` in even seasons of Seasonal Lagoon. | Unequal food values reward swimmers that distinguish algae from spores. |
+| `living = 0.06` | Baseline metabolic upkeep spent every step regardless of speed or brain size. | Higher upkeep shortens survival time between meals. |
+| `movement = 0.025` | Swimming costs `movement × speed²` per step. Tidal drift is free. | Higher drag favors slower swimming or shorter paths. |
+| `thinking = 0.004` | Cost per enabled hidden neuron across all hidden layers each step. Muting a neuron removes its cost. | Larger hidden networks cost proportionally more every step. |
+| `learning = 0.2` | Plasticity upkeep: `learning × plastic_weights / 1000` energy per step. Zero makes learning free without changing update strength. | Higher upkeep selects against large plastic networks unless within-lifetime learning repays the ongoing cost. |
+| `mutation = 0.06` | Standard deviation of independent Gaussian noise added to each inherited birth weight and bias at birth. | Larger values increase offspring diversity; zero copies birth weights exactly. |
 
-**Learning happens within a lifetime.** An Adaptive swimmer updates its
-motor weights after meals. These updates stay with that individual.
-**Evolution happens across births.** Children keep their parent's type and
-inherit the original sensory and motor weights with mutation. The two types
-cannot mutate into each other. A change in their relative numbers can reflect
-different survival and reproduction rates, chance, or both.
+## Lifetime learning vs. evolution
 
-## Compare the same starting population
+- **Learning happens within a lifetime.** Adaptive and Predictive swimmers
+  modify their active weights while alive. Those changes stay with the
+  individual.
+- **Evolution happens across births.** Offspring keep their parent's type and
+  architecture, start unmuted with zero traces, and inherit their parent's
+  **birth weights** plus Gaussian mutation.
 
-Copy a [preset](../configs/pond.json) and edit one key for a headless run.
-In the API, send `{"op":"config","changes":{"learning":0}}` to change a live
-world. In Python, branch from the same snapshot to compare costs directly.
+## Branching from the same starting population
 
 ```python
-from evolab.world import Settings, World
+from evolab import Settings, World
 
 for seed in (42, 43, 44):
     start = World(Settings(seed=seed)).snapshot()
-    for cost in (0, 1, 8):
+    for cost in (0, 0.2, 1.0):
         branch = World.restore(start)
         branch.configure({"learning": cost})
         metrics = branch.run(2000)
-        generations = [s.generation for s in branch.state.swimmers]
-        print(seed, cost, metrics["adaptive"], metrics["instinct"],
-              metrics["births"], metrics["deaths"], max(generations, default=0))
+        print(
+            seed,
+            cost,
+            metrics["predictive"],
+            metrics["adaptive"],
+            metrics["instinct"],
+            metrics["births"],
+            metrics["deaths"],
+        )
 ```
 
-Compare counts at the same step across seeds. The last number is the highest
-generation still alive, or zero after extinction. This experiment measures
-the effect of charging for learning. Adaptive swimmers still update their
-weights in all three branches.
-
-For example, these were the **Adaptive swimmers alive at step 2,000** in
-one CPU run of the script above. Each branch started with nine of each type.
-
-| Seed | Free updates | Cost 1 | Cost 8 |
-| --- | ---: | ---: | ---: |
-| 42 | 13 | 12 | 10 |
-| 43 | 11 | 14 | 6 |
-| 44 | 5 | 6 | 4 |
-
-The highest cost left fewer Adaptive swimmers in all three comparisons.
-The order of the two cheaper settings changed with the seed. Three seeds
-are enough to illustrate this variation, but too few to identify an optimal
-cost or to conclude that learning improves survival.
+Because all three branches restore the exact same snapshot, differences reflect
+only the `learning` upkeep slider (and downstream divergence from survival and
+reproduction). Repeat across many seeds before drawing conclusions.

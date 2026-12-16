@@ -143,18 +143,24 @@ function MapIcon({ env }: { env: Environment }) {
   return <canvas ref={ref} width={260} height={154} aria-hidden="true" />;
 }
 
-export function HabitatPicker({ frame }: { frame: Frame }) {
-  const [env, setEnv] = useState(frame.settings.environment);
+export function HabitatPicker({
+  frame,
+  env,
+  onEnv,
+}: {
+  frame: Frame;
+  env: Environment;
+  onEnv: (next: Environment) => void;
+}) {
   return (
     <div className="habitats">
-      <input type="hidden" name="environment" value={env} />
       <div className="map-options" role="group" aria-label="Environment">
         {(Object.keys(habitats) as Environment[]).map((key) => (
           <button
             type="button"
             key={key}
             aria-pressed={key === env}
-            onClick={() => setEnv(key)}
+            onClick={() => onEnv(key)}
           >
             <MapIcon env={key} />
             {habitats[key][0]}

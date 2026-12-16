@@ -6,15 +6,29 @@ import {
   Network,
   Zap,
 } from "lucide-react";
-import { send, update, useLab, type Brain, type Frame, type Kind } from "./lab";
+import {
+  kindClass,
+  kindColor,
+  send,
+  update,
+  useLab,
+  type Brain,
+  type Frame,
+  type Kind,
+} from "./lab";
+import { EquationPanel } from "./Equations";
 
 export function Cell({ kind }: { kind: Kind }) {
+  const cls = kindClass(kind);
+  const style =
+    cls === "custom-kind" ? { color: kindColor(kind).ui } : undefined;
   return (
     <svg
       width="43"
       height="37"
       viewBox="0 0 46 38"
-      className={kind}
+      className={cls}
+      style={style}
       aria-hidden="true"
     >
       <g transform="rotate(-20 23 19)" stroke="currentColor" fill="none">
@@ -57,6 +71,7 @@ const mixedLabels = [
   "Rock R",
 ];
 const outputs = ["Turn", "Thrust", "Eat"];
+
 function NetworkMap({
   brain: b,
   id,
@@ -66,6 +81,17 @@ function NetworkMap({
   id: number;
   settings: Frame["settings"];
 }) {
+  if (b.connections.length === 0) {
+    return (
+      <div className="custom-net-summary">
+        <strong>{b.activation}</strong>
+        <span>
+          Custom Python network · {b.plastic.toLocaleString()} plastic weights
+        </span>
+      </div>
+    );
+  }
+
   const inputLabels = [
     ...(settings.environment === "pond"
       ? labels
@@ -73,107 +99,161 @@ function NetworkMap({
     ...(settings.poison_rate ? ["Tox L", "Tox F", "Tox R"] : []),
     ...(settings.memory ? ["Mem L", "Mem F", "Mem R"] : []),
   ];
-  const height = Math.max(182, (inputLabels.length - 1) * 13 + 16);
-  const xs = [58, 131, 204];
-  const layers = [b.inputs, b.hidden, b.outputs];
-  const y = (l: number, i: number) =>
-    height / 2 +
-    (i - (layers[l].length - 1) / 2) *
-      [
-        Math.min(26, (height - 16) / (b.inputs.length - 1)),
-        Math.min(29, (height - 24) / 7),
-        43,
-      ][l];
+
+  const columns: number[][] = [b.inputs, ...b.layers, b.outputs];
+  const nCols = columns.length;
+  const maxHidden = Math.max(0, ...b.layers.map((l) => l.length));
+  const width = nCols >= 4 ? 290 : 264;
+  const height = Math.max(
+    182,
+    (inputLabels.length - 1) * 13 + 18,
+    maxHidden > 16 ? Math.min(280, maxHidden * 6 + 24) : 182,
+  );
+  const leftX = 54;
+  const rightX = width - 54;
+  const xs = columns.map((_, c) =>
+    nCols === 1 ? width / 2 : leftX + (c * (rightX - leftX)) / (nCols - 1),
+  );
+
+  const y = (col: number, idx: number) => {
+    const count = columns[col].length;
+    if (count <= 1) return height / 2;
+    const isOutput = col === nCols - 1;
+    const maxStep = isOutput ? 43 : col === 0 ? 26 : count <= 10 ? 28 : 16;
+    const pad = col === 0 ? 16 : 20;
+    const step = Math.min(maxStep, (height - pad) / (count - 1));
+    return height / 2 + (idx - (count - 1) / 2) * step;
+  };
+
+  const nodeRadius = (col: number) => {
+    if (col === 0 || col === nCols - 1) return 5.2;
+    const n = columns[col].length;
+    if (n <= 10) return 7.5;
+    if (n <= 20) return 5.2;
+    if (n <= 36) return 3.6;
+    return 2.4;
+  };
+
   const color = (v: number) => (v >= 0 ? "#19768a" : "#bc5d2b");
+  const totalEdges = b.connections.reduce((s, c) => s + c.total, 0);
+  const shownEdges = b.connections.reduce((s, c) => s + c.shown, 0);
+
   return (
-    <svg
-      className="network"
-      viewBox={`0 0 264 ${height}`}
-      style={{ minHeight: height > 182 ? height * 0.86 : undefined }}
-      aria-label="Neural activity"
-    >
-      {[b.sensory, b.motor].map((matrix, l) =>
-        matrix.map((row, i) =>
-          row.map((weight, j) => {
-            const signal = weight * layers[l][i];
+    <>
+      <svg
+        className="network"
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ minHeight: height > 182 ? height * 0.86 : undefined }}
+        aria-label="Neural activity"
+      >
+        {b.connections.map((conn, l) =>
+          conn.edges.map(([src, dst, weight, signal]) => {
+            const srcMuted = l > 0 && b.muted[l - 1]?.[src];
+            const dstMuted = l < b.layers.length && b.muted[l]?.[dst];
+            const isMuted = srcMuted || dstMuted;
             return (
               <line
-                key={l + "-" + i + "-" + j}
+                key={`${l}-${src}-${dst}`}
                 x1={xs[l]}
-                y1={y(l, i)}
+                y1={y(l, src)}
                 x2={xs[l + 1]}
-                y2={y(l + 1, j)}
+                y2={y(l + 1, dst)}
                 stroke={color(signal)}
                 strokeOpacity={
-                  b.muted[l === 0 ? j : i]
+                  isMuted
                     ? 0.025
-                    : 0.12 + Math.min(0.74, Math.abs(signal) * 0.8)
+                    : 0.1 + Math.min(0.72, Math.abs(signal) * 0.75)
                 }
-                strokeWidth={0.8 + Math.min(Math.abs(weight), 1)}
+                strokeWidth={0.65 + Math.min(Math.abs(weight), 1) * 0.85}
               />
             );
           }),
-        ),
-      )}
-      {layers.map((layer, l) =>
-        layer.map((v, i) => {
-          const mute = () => send("mute", { id, index: i });
-          const disabled = l === 1 && b.muted[i];
-          const label = [inputLabels[i], "Neuron " + (i + 1), outputs[i]][l];
-          return (
-            <g
-              key={l + "-" + i}
-              transform={"translate(" + xs[l] + " " + y(l, i) + ")"}
-              {...(l === 1
-                ? {
-                    role: "button",
-                    tabIndex: 0,
-                    "aria-label": (disabled ? "Enable " : "Mute ") + label,
-                    onClick: mute,
-                    onKeyDown: (e: React.KeyboardEvent) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        mute();
-                      }
-                    },
-                  }
-                : {})}
-            >
-              <title>{label + " " + v.toFixed(3)}</title>
-              {l === 1 && (
-                <rect
-                  x="-17"
-                  y="-11"
-                  width="34"
-                  height="22"
-                  fill="transparent"
+        )}
+        {columns.map((layer, col) => {
+          const isInput = col === 0;
+          const isOutput = col === nCols - 1;
+          const isHidden = !isInput && !isOutput;
+          const hiddenIdx = col - 1;
+          const r = nodeRadius(col);
+          return layer.map((v, i) => {
+            const mute = () => send("mute", { id, layer: hiddenIdx, index: i });
+            const disabled = isHidden && !!b.muted[hiddenIdx]?.[i];
+            const label = isInput
+              ? inputLabels[i] ?? `In ${i + 1}`
+              : isOutput
+                ? outputs[i]
+                : b.layers.length > 1
+                  ? `L${col} Neuron ${i + 1}`
+                  : `Neuron ${i + 1}`;
+            const mag = Math.min(1, Math.abs(v));
+            return (
+              <g
+                key={`${col}-${i}`}
+                transform={`translate(${xs[col]} ${y(col, i)})`}
+                {...(isHidden
+                  ? {
+                      role: "button",
+                      tabIndex: 0,
+                      "aria-label": (disabled ? "Enable " : "Mute ") + label,
+                      onClick: mute,
+                      onKeyDown: (e: React.KeyboardEvent) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          mute();
+                        }
+                      },
+                    }
+                  : {})}
+              >
+                <title>{`${label}: ${v.toFixed(3)}`}</title>
+                {isHidden && (
+                  <rect
+                    x={-Math.max(10, r + 4)}
+                    y={-Math.max(5, r + 2)}
+                    width={Math.max(20, (r + 4) * 2)}
+                    height={Math.max(10, (r + 2) * 2)}
+                    fill="transparent"
+                  />
+                )}
+                <circle
+                  r={r}
+                  fill="#f7f9fb"
+                  stroke={disabled ? "#667283" : color(v)}
+                  strokeWidth={r < 4 ? 0.9 : 1.3}
                 />
-              )}
-              <circle
-                r={l === 1 ? 8.5 : 5.5}
-                fill="#f7f9fb"
-                stroke={disabled ? "#667283" : color(v)}
-              />
-              <circle
-                r={l === 1 ? 7 : 5}
-                fill={color(v)}
-                opacity={disabled ? 0 : 0.12 + 0.88 * Math.abs(v)}
-              />
-              {disabled && <path d="M-4 -4L4 4M-4 4L4 -4" stroke="#425048" />}
-              {l !== 1 && (
-                <text
-                  x={l === 0 ? -13 : 13}
-                  y={4}
-                  textAnchor={l === 0 ? "end" : "start"}
-                >
-                  {label}
-                </text>
-              )}
-            </g>
-          );
-        }),
+                <circle
+                  r={Math.max(1.5, r - 1.2)}
+                  fill={color(v)}
+                  opacity={disabled ? 0 : 0.12 + 0.88 * mag}
+                />
+                {disabled && r >= 3.5 && (
+                  <path
+                    d={`M${-r * 0.45} ${-r * 0.45}L${r * 0.45} ${r * 0.45}M${-r * 0.45} ${r * 0.45}L${r * 0.45} ${-r * 0.45}`}
+                    stroke="#425048"
+                    strokeWidth={1.1}
+                  />
+                )}
+                {(isInput || isOutput) && (
+                  <text
+                    x={isInput ? -11 : 11}
+                    y={4}
+                    textAnchor={isInput ? "end" : "start"}
+                  >
+                    {label}
+                  </text>
+                )}
+              </g>
+            );
+          });
+        })}
+      </svg>
+      {shownEdges < totalEdges && (
+        <small className="edge-note">
+          Showing {shownEdges.toLocaleString()} / {totalEdges.toLocaleString()}{" "}
+          strongest connections
+        </small>
       )}
-    </svg>
+    </>
   );
 }
 
@@ -212,12 +292,21 @@ export function Inspector({ frame: f }: { frame: Frame }) {
       ) : (
         <>
           <div className="identity">
-            <div className={"avatar " + s.kind}>
+            <div className={"avatar " + kindClass(s.kind)}>
               <Cell kind={s.kind} />
             </div>
             <div>
               <strong>Creature #{String(s.id).padStart(3, "0")}</strong>
-              <div className={s.kind + " capitalize"}>{s.kind}</div>
+              <div
+                className={kindClass(s.kind) + " capitalize"}
+                style={
+                  kindClass(s.kind) === "custom-kind"
+                    ? { color: kindColor(s.kind).ui }
+                    : undefined
+                }
+              >
+                {s.kind}
+              </div>
             </div>
             <button
               title={follow ? "Stop following" : "Follow creature"}
@@ -312,7 +401,7 @@ export function Inspector({ frame: f }: { frame: Frame }) {
             </div>
           )}
           <NetworkMap brain={f.brain} id={s.id} settings={f.settings} />
-          {!f.paused && (
+          {!f.paused && f.brain.connections.length > 0 && (
             <div className="legend">
               <span>
                 <i className="adaptive" />
@@ -324,11 +413,14 @@ export function Inspector({ frame: f }: { frame: Frame }) {
               </span>
             </div>
           )}
-          <small className="tip">
-            {f.paused
-              ? "Click a middle neuron to compare outputs before exploration noise."
-              : "Pause to compare decisions or mute a neuron."}
-          </small>
+          {f.brain.layers.length > 0 && (
+            <small className="tip">
+              {f.paused
+                ? "Click any hidden neuron to mute it and compare outputs."
+                : "Pause to compare decisions or mute a hidden neuron."}
+            </small>
+          )}
+          {f.equations && <EquationPanel equations={f.equations} />}
         </>
       )}
     </aside>

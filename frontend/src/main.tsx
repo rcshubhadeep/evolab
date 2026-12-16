@@ -25,14 +25,16 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  BUILTIN_KINDS,
   connect,
+  kindColor,
   send,
   update,
   useLab,
   zoomBy,
-  type Frame,
   type Conditions,
-  type Kind,
+  type Environment,
+  type Frame,
   type Metric,
 } from "./lab";
 import { Inspector, Cell } from "./Inspector";
@@ -42,18 +44,27 @@ import {
   ConditionsForm,
   conditionCount,
 } from "./Habitat";
-import { GuideButton, ParameterGuide, Slider, type Key } from "./Parameters";
+import {
+  GuideButton,
+  ParameterGuide,
+  Slider,
+  inputCount,
+  type Key,
+} from "./Parameters";
+import { BrainDesigner, type BrainDraft } from "./Brains";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
 function Controls({
   frame: f,
-  onSetup,
+  onBrains,
 }: {
   frame: Frame;
-  onSetup: () => void;
+  onBrains: () => void;
 }) {
   const [help, open] = useState<Key | null>(null);
+  const customKeys = Object.keys(f.settings.custom);
+  const allKinds = [...BUILTIN_KINDS, ...customKeys];
   return (
     <aside className="panel controls" data-environment={f.settings.environment}>
       <div className="sectionTitle">
@@ -83,11 +94,11 @@ function Controls({
       ))}
       <h3>Population</h3>
       <Slider name="mutation" frame={f} open={open} />
-      {(["adaptive", "instinct"] as Kind[]).map((kind) => (
+      {allKinds.map((kind) => (
         <div className="population row" key={kind}>
           <Cell kind={kind} />
           <span className="capitalize">{kind}</span>
-          <b>{f.metrics[kind]}</b>
+          <b>{f.metrics[kind] ?? 0}</b>
           <button
             disabled={f.swimmers.length >= f.capacity}
             title={"Add " + kind + " creature"}
@@ -99,14 +110,19 @@ function Controls({
       ))}
       <button
         className="start-counts"
-        onClick={onSetup}
-        title="Set starting population and seed"
+        onClick={onBrains}
+        title="Configure starting counts and brain designs"
       >
-        Starting population
+        Brains &amp; starting counts
         <b>
-          <span className="adaptive">{f.settings.initial_adaptive}</span>
+          <span className="predictive">{f.settings.predictive.count}</span>
           {" + "}
-          <span className="instinct">{f.settings.initial_instinct}</span>
+          <span className="adaptive">{f.settings.adaptive.count}</span>
+          {" + "}
+          <span className="instinct">{f.settings.instinct.count}</span>
+          {customKeys.length > 0 &&
+            " + " +
+              customKeys.reduce((s, k) => s + f.settings.custom[k].count, 0)}
         </b>
       </button>
       <div className="seed">
@@ -133,6 +149,8 @@ function Pond({
   const phase = f.settings.phase_steps;
   const remaining = phase ? phase - (f.tick % phase) : 0;
   const chosen = f.swimmers.find((s) => s.id === f.selected);
+  const customKeys = Object.keys(f.settings.custom);
+
   function placeAhead() {
     if (!chosen || !placing) return;
     for (const distance of [Math.min(24, f.sight * 0.6), 12, 5, 2]) {
@@ -299,11 +317,18 @@ function Pond({
         </div>
       )}
       {!f.swimmers.length && !placing && (
-        <button className="hud prompt" onClick={() => send("add")}>
-          Add an adaptive swimmer <Plus />
+        <button
+          className="hud prompt"
+          onClick={() => send("add", { kind: "predictive" })}
+        >
+          Add a predictive swimmer <Plus />
         </button>
       )}
       <div className="hud legend pondKey">
+        <span>
+          <i className="predictive" />
+          Predictive
+        </span>
         <span>
           <i className="adaptive" />
           Adaptive
@@ -312,6 +337,12 @@ function Pond({
           <i className="instinct" />
           Instinct
         </span>
+        {customKeys.map((k) => (
+          <span key={k}>
+            <i style={{ color: "#" + kindColor(k).pond.toString(16).padStart(6, "0") }} />
+            {k}
+          </span>
+        ))}
         <span>
           <img src="/algae.svg" alt="" /> Algae +{f.food_values.algae}
         </span>
@@ -354,9 +385,10 @@ function Pond({
   );
 }
 
-function Chart({ keys, colors }: { keys: (keyof Metric)[]; colors: string[] }) {
+function Chart({ keys, colors }: { keys: string[]; colors: string[] }) {
   const history = useLab((s) => s.history);
   const [pointer, setPointer] = useState<number | null>(null);
+  if (!history.length) return <div className="plot" />;
   const first = history[0].tick;
   const range = Math.max(1, history.at(-1)!.tick - first);
   const x = (m: Metric) => (300 * (m.tick - first)) / range;
@@ -366,7 +398,7 @@ function Chart({ keys, colors }: { keys: (keyof Metric)[]; colors: string[] }) {
       : history.reduce((a, b) =>
           Math.abs(x(a) - pointer) < Math.abs(x(b) - pointer) ? a : b,
         );
-  const values = keys.flatMap((key) => history.map((m) => m[key]));
+  const values = keys.flatMap((key) => history.map((m) => m[key] ?? 0));
   const low = Math.max(0, Math.floor(Math.min(...values) * 0.85)),
     high = Math.ceil(Math.max(...values) * 1.1) + 1;
   return (
@@ -401,27 +433,27 @@ function Chart({ keys, colors }: { keys: (keyof Metric)[]; colors: string[] }) {
               <circle
                 key={key}
                 cx="2"
-                cy={54 - ((history[0][key] - low) / (high - low)) * 52}
+                cy={54 - (((history[0][key] ?? 0) - low) / (high - low)) * 52}
                 r="2"
                 fill={colors[i]}
               />
             );
           const points = history
             .map((m) =>
-              [x(m), 54 - ((m[key] - low) / (high - low)) * 52].join(","),
+              [x(m), 54 - (((m[key] ?? 0) - low) / (high - low)) * 52].join(","),
             )
             .join(" ");
           return (
             <g key={key}>
               <defs>
-                <linearGradient id={key} x2="0" y2="1">
+                <linearGradient id={"grad-" + key} x2="0" y2="1">
                   <stop stopColor={colors[i]} stopOpacity=".22" />
                   <stop offset="1" stopColor={colors[i]} stopOpacity=".01" />
                 </linearGradient>
               </defs>
               <polygon
                 points={"0,56 " + points + " 300,56"}
-                fill={"url(#" + key + ")"}
+                fill={"url(#grad-" + key + ")"}
               />
               <polyline
                 points={points}
@@ -441,7 +473,7 @@ function Chart({ keys, colors }: { keys: (keyof Metric)[]; colors: string[] }) {
           {keys.map((key, i) => (
             <span key={key}>
               <i style={{ color: colors[i] }} />
-              {key} {hovered[key]}
+              {key} {hovered[key] ?? 0}
             </span>
           ))}
         </div>
@@ -452,16 +484,16 @@ function Chart({ keys, colors }: { keys: (keyof Metric)[]; colors: string[] }) {
 
 function Analytics({ frame: f }: { frame: Frame }) {
   const m = f.metrics;
+  const customKeys = Object.keys(f.settings.custom);
+  const popKeys = [...BUILTIN_KINDS, ...customKeys];
+  const popColors = popKeys.map((k) => kindColor(k).chart);
   return (
     <footer>
       <div>
         <div className="row">
           <ChartNoAxesCombined /> Population <b>{f.swimmers.length}</b>
         </div>
-        <Chart
-          keys={["adaptive", "instinct"]}
-          colors={["#058e88", "#df7036"]}
-        />
+        <Chart keys={popKeys} colors={popColors} />
       </div>
       <div>
         <div className="row">
@@ -508,33 +540,47 @@ function Analytics({ frame: f }: { frame: Frame }) {
   );
 }
 
+type SetupTab = "habitat" | "brains" | "conditions";
+
 function ResetForm({
   frame,
   close,
-  showConditions,
+  initialTab,
 }: {
   frame: Frame;
   close: () => void;
-  showConditions: boolean;
+  initialTab: SetupTab;
 }) {
-  const [options, setOptions] = useState(showConditions);
+  const [tab, setTab] = useState<SetupTab>(initialTab);
+  const [env, setEnv] = useState<Environment>(frame.settings.environment);
   const { poison_rate, food_speed, phase_steps, memory, evolve_sensors } =
     frame.settings;
-  const [conditions, change] = useState<Conditions>({
+  const [conditions, changeConditions] = useState<Conditions>({
     poison_rate,
     food_speed,
     phase_steps,
     memory,
     evolve_sensors,
   });
-  const [adaptive, setAdaptive] = useState(
-    String(frame.settings.initial_adaptive),
-  );
-  const [instinct, setInstinct] = useState(
-    String(frame.settings.initial_instinct),
-  );
-  const total = Number(adaptive) + Number(instinct);
+  const [draft, setDraft] = useState<BrainDraft>(() => ({
+    instinct: { ...frame.settings.instinct, hidden: [...frame.settings.instinct.hidden] },
+    adaptive: { ...frame.settings.adaptive, hidden: [...frame.settings.adaptive.hidden] },
+    predictive: { ...frame.settings.predictive, hidden: [...frame.settings.predictive.hidden] },
+    custom: structuredClone(frame.settings.custom),
+  }));
+
+  const total =
+    draft.instinct.count +
+    draft.adaptive.count +
+    draft.predictive.count +
+    Object.values(draft.custom).reduce((s, c) => s + c.count, 0);
   const overLimit = total > frame.capacity;
+  const previewInputs = inputCount({
+    ...frame.settings,
+    ...conditions,
+    environment: env,
+  });
+
   return (
     <form
       onSubmit={(event) => {
@@ -544,15 +590,17 @@ function ResetForm({
         send("reset", {
           changes: {
             ...conditions,
-            environment: data.get("environment"),
+            environment: env,
             rock_count: Number(
               data.get("rock_count") ?? frame.settings.rock_count,
             ),
             season_steps: Number(
               data.get("season_steps") ?? frame.settings.season_steps,
             ),
-            initial_adaptive: Number(adaptive),
-            initial_instinct: Number(instinct),
+            instinct: draft.instinct,
+            adaptive: draft.adaptive,
+            predictive: draft.predictive,
+            custom: draft.custom,
             seed: Number(data.get("seed")),
           },
         });
@@ -563,80 +611,36 @@ function ResetForm({
       <div className="setup-tabs">
         <button
           type="button"
-          aria-pressed={!options}
-          onClick={() => setOptions(false)}
+          aria-pressed={tab === "brains"}
+          onClick={() => setTab("brains")}
         >
-          Habitat and population
+          Brains &amp; population · {total}
         </button>
         <button
           type="button"
-          aria-pressed={options}
-          onClick={() => setOptions(true)}
+          aria-pressed={tab === "habitat"}
+          onClick={() => setTab("habitat")}
+        >
+          Habitat · {habitats[env][0]}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "conditions"}
+          onClick={() => setTab("conditions")}
         >
           Conditions · {conditionCount(conditions)}
         </button>
       </div>
-      <div hidden={!options} onInvalidCapture={() => setOptions(true)}>
-        <ConditionsForm settings={conditions} change={change} />
+      <div hidden={tab !== "brains"} onInvalidCapture={() => setTab("brains")}>
+        <BrainDesigner
+          frame={frame}
+          inputs={previewInputs}
+          draft={draft}
+          onChange={setDraft}
+        />
       </div>
-      <div hidden={options} onInvalidCapture={() => setOptions(false)}>
-        <HabitatPicker frame={frame} />
-        <div className="start-total">
-          Starting population
-          <output aria-live="polite" className={overLimit ? "over-limit" : ""}>
-            {total} / {frame.capacity}
-          </output>
-        </div>
-        <div className="start-fields">
-          <label className="adaptive">
-            Adaptive
-            <input
-              type="number"
-              min="0"
-              max={frame.capacity}
-              required
-              value={adaptive}
-              onChange={(e) => setAdaptive(e.target.value)}
-            />
-          </label>
-          <label className="instinct">
-            Instinct
-            <input
-              type="number"
-              min="0"
-              max={frame.capacity}
-              required
-              value={instinct}
-              onChange={(e) => setInstinct(e.target.value)}
-            />
-          </label>
-        </div>
-        {overLimit && (
-          <p role="alert" className="over-limit">
-            Reduce the total to {frame.capacity} or fewer swimmers.
-          </p>
-        )}
-        <div className="presets">
-          {(
-            [
-              ["9 + 9", 9, 9],
-              ["One adaptive", 1, 0],
-              ["One instinct", 0, 1],
-              ["Empty", 0, 0],
-            ] as const
-          ).map(([label, a, i]) => (
-            <button
-              type="button"
-              key={label}
-              onClick={() => {
-                setAdaptive(String(a));
-                setInstinct(String(i));
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      <div hidden={tab !== "habitat"} onInvalidCapture={() => setTab("habitat")}>
+        <HabitatPicker frame={frame} env={env} onEnv={setEnv} />
         <label>
           Random seed
           <input
@@ -648,6 +652,12 @@ function ResetForm({
             defaultValue={frame.settings.seed}
           />
         </label>
+      </div>
+      <div
+        hidden={tab !== "conditions"}
+        onInvalidCapture={() => setTab("conditions")}
+      >
+        <ConditionsForm settings={conditions} change={changeConditions} />
       </div>
       <div className="form-actions">
         <small>Replaces the current pond and history.</small>
@@ -662,7 +672,7 @@ function ResetForm({
   );
 }
 
-type Modal = "reset" | "conditions" | "help" | null;
+type Modal = "habitat" | "brains" | "conditions" | "help" | null;
 function Header({
   frame: f,
   modal,
@@ -677,6 +687,8 @@ function Header({
   useEffect(() => {
     if (modal) dialog.current?.showModal();
   }, [modal]);
+  const isSetup =
+    modal === "habitat" || modal === "brains" || modal === "conditions";
   return (
     <header>
       <div className="brand">
@@ -684,7 +696,7 @@ function Header({
         EvoLab
       </div>
       <div className="transport">
-        <button title="Reset experiment" onClick={() => setModal("reset")}>
+        <button title="Reset experiment" onClick={() => setModal("brains")}>
           <RotateCcw />
         </button>
         <button
@@ -741,16 +753,16 @@ function Header({
             if (!chosen) return;
             e.target.value = "";
             try {
-              if (chosen.size > 2_000_000) throw Error();
+              if (chosen.size > 32_000_000) throw Error();
               send("load", { snapshot: JSON.parse(await chosen.text()) });
             } catch {
-              update({ error: "Choose an EvoLab JSON snapshot under 2 MB." });
+              update({ error: "Choose an EvoLab JSON snapshot under 32 MB." });
             }
           }}
         />
       </div>
       <dialog
-        className={modal === "reset" || modal === "conditions" ? "setup" : ""}
+        className={isSetup ? "setup" : ""}
         ref={dialog}
         onClose={() => setModal(null)}
       >
@@ -761,10 +773,10 @@ function Header({
         >
           <X />
         </button>
-        {modal === "reset" || modal === "conditions" ? (
+        {isSetup ? (
           <ResetForm
             frame={f}
-            showConditions={modal === "conditions"}
+            initialTab={modal}
             close={() => dialog.current?.close()}
           />
         ) : (
@@ -772,47 +784,30 @@ function Header({
             <h2>{habitats[f.settings.environment][0]}</h2>
             <p>
               {habitats[f.settings.environment][1]} Click the habitat name to
-              change worlds.
+              change worlds, or Brains &amp; starting counts to edit network
+              designs.
             </p>
             <p>
-              A neural network chooses turns, thrust and eating attempts.
-              Swimmers start with a bias toward eating and explore with random
-              noise. The world handles collisions. No rule steers them toward
-              food.
+              Three built-in types compete: <strong>Instinct</strong> keeps
+              fixed weights during life; <strong>Adaptive</strong> updates
+              weights after each meal using eligibility traces;{" "}
+              <strong>Predictive</strong> runs online TD(λ) actor-critic every
+              step using net energy change as its reward.
             </p>
             <p>
-              The brain receives directional signals for food and, in
-              Archipelago, rocks. L, F and R mean left, front and right. The
-              energy values shown in the legend are hidden from the brain.
+              Each type can have 0 to 3 hidden layers (1 to 64 units each), tanh
+              or ReLU activations, and output-only or all-layer plasticity. All
+              types pass mutated birth weights to offspring.
             </p>
             <p>
-              Adaptive swimmers reinforce recent actions after a meal in
-              proportion to its food value and pay the learning cost. Instinct
-              weights stay fixed. Both pass mutated starting weights to
-              offspring.
+              Pause and select a creature to inspect its active connections,
+              mute any hidden neuron, place food, and read the exact governing
+              equations with live values in the Inspector.
             </p>
             <p>
-              Pause, select a swimmer and click the sprout. Choose a food and
-              click In front of # or click the water. The Inspector compares
-              outputs before and after each change. Click a middle neuron to
-              mute it, then advance one step. Motion, regrowth and exploration
-              can change the action taken.
-            </p>
-            <p>
-              Conditions can add moving food, night, memory and evolving sight.
-              Tox shows a distinct food signal. Eating poison costs 18 energy
-              and reverses the direction of an Adaptive update. Mem shows recent
-              food intensity across all food types.
-            </p>
-            <p>
-              One second at 1× is 20 steps. Energy pays for living, squared
-              speed and each enabled hidden neuron. Swimmers split at 180 energy
-              and die at zero energy or age 3,600.
-            </p>
-            <p>
-              Use Starting population to set each group's size. Save a snapshot
-              to replay a moment with different costs. Each tab has its own
-              pond, and refreshing starts over.
+              Each step costs living + movement × speed² + thinking × enabled
+              neurons + plasticity upkeep (learning × plastic weights / 1000).
+              Swimmers split at 180 energy and die at 0 energy or age 3,600.
             </p>
             <p>
               Seed {f.settings.seed} · Limit of {f.capacity} swimmers
@@ -841,10 +836,10 @@ function App() {
     <>
       <Header frame={frame} modal={modal} setModal={setModal} />
       <div className="workspace">
-        <Controls frame={frame} onSetup={() => setModal("reset")} />
+        <Controls frame={frame} onBrains={() => setModal("brains")} />
         <Pond
           frame={frame}
-          onSetup={() => setModal("reset")}
+          onSetup={() => setModal("habitat")}
           onConditions={() => setModal("conditions")}
         />
         <Inspector frame={frame} />

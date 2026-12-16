@@ -1,9 +1,68 @@
 import { create } from "zustand";
 
 export type Point = [number, number];
-export type Kind = "instinct" | "adaptive";
+export type BuiltinKind = "predictive" | "adaptive" | "instinct";
+export type Kind = string;
 export type Environment = "pond" | "archipelago" | "seasonal" | "tidal";
 export type FoodKind = "algae" | "spores" | "poison";
+export type Activation = "tanh" | "relu";
+export type Plasticity = "output" | "all";
+
+export const BUILTIN_KINDS: BuiltinKind[] = [
+  "predictive",
+  "adaptive",
+  "instinct",
+];
+
+export const KIND_COLORS: Record<string, { ui: string; chart: string; pond: number }> = {
+  predictive: { ui: "#6243c2", chart: "#7c5ce6", pond: 0xb197ff },
+  adaptive: { ui: "#046577", chart: "#058e88", pond: 0x61dfeb },
+  instinct: { ui: "#a0481d", chart: "#df7036", pond: 0xffb47c },
+};
+
+const CUSTOM_PALETTE = [
+  { ui: "#a33b72", chart: "#c44b8b", pond: 0xf284c0 },
+  { ui: "#2d6a4f", chart: "#40916c", pond: 0x74e3a8 },
+  { ui: "#8a5a00", chart: "#c4841d", pond: 0xffd166 },
+];
+
+export function kindColor(kind: string) {
+  if (kind in KIND_COLORS) return KIND_COLORS[kind];
+  let hash = 0;
+  for (let i = 0; i < kind.length; i++) hash = (hash * 31 + kind.charCodeAt(i)) | 0;
+  return CUSTOM_PALETTE[Math.abs(hash) % CUSTOM_PALETTE.length];
+}
+
+export function kindClass(kind: string) {
+  return kind in KIND_COLORS ? kind : "custom-kind";
+}
+
+export type InstinctConfig = {
+  count: number;
+  hidden: number[];
+  activation: Activation;
+};
+
+export type AdaptiveConfig = InstinctConfig & {
+  plastic: Plasticity;
+  rate: number;
+  trace_decay: number;
+};
+
+export type PredictiveConfig = InstinctConfig & {
+  plastic: Plasticity;
+  actor_rate: number;
+  critic_rate: number;
+  discount: number;
+  trace_decay: number;
+};
+
+export type CustomConfig = {
+  count: number;
+  brain: string;
+  params: Record<string, unknown>;
+};
+
 export type Conditions = {
   poison_rate: number;
   food_speed: number;
@@ -11,7 +70,9 @@ export type Conditions = {
   memory: boolean;
   evolve_sensors: boolean;
 };
+
 export type Rock = [number, number, number];
+
 export type Swimmer = {
   id: number;
   kind: Kind;
@@ -30,52 +91,78 @@ export type Swimmer = {
   offspring: number;
   last_meal: number;
 };
-export type Brain = {
-  hidden: number[];
-  inputs: number[];
-  outputs: number[];
-  muted: boolean[];
-  sensory: number[][];
-  motor: number[][];
+
+export type ConnectionLayer = {
+  total: number;
+  shown: number;
+  edges: [number, number, number, number][];
 };
-export type Metric = Record<
-  | "tick"
-  | "energy"
-  | "instinct"
-  | "adaptive"
-  | "meals"
-  | "spore_meals"
-  | "poison_meals"
-  | "mean_sight"
-  | "mean_spread"
-  | "births"
-  | "deaths"
-  | "food",
-  number
->;
+
+export type Brain = {
+  inputs: number[];
+  layers: number[][];
+  outputs: number[];
+  muted: boolean[][];
+  activation: string;
+  connections: ConnectionLayer[];
+  value: number | null;
+  params: number;
+  plastic: number;
+};
+
+export type EquationTerm = {
+  name: string;
+  meaning: string;
+  value: string;
+};
+
+export type Equations = {
+  summary: {
+    id: number;
+    kind: string;
+    architecture: string;
+    params: number;
+    plastic: number;
+    value: number | null;
+    reward: number | null;
+    td_error: number | null;
+  };
+  sections: { title: string; lines: string[] }[];
+  terms: Record<string, EquationTerm>;
+};
+
+export type Metric = Record<string, number>;
+
+export type Settings = Conditions & {
+  environment: Environment;
+  instinct: InstinctConfig;
+  adaptive: AdaptiveConfig;
+  predictive: PredictiveConfig;
+  custom: Record<string, CustomConfig>;
+} & Record<
+    | "seed"
+    | "rock_count"
+    | "season_steps"
+    | "current_speed"
+    | "nutrition"
+    | "spore_energy"
+    | "food"
+    | "regen"
+    | "living"
+    | "movement"
+    | "thinking"
+    | "learning"
+    | "mutation",
+    number
+  >;
+
 export type Frame = {
   tick: number;
   speed: number;
   paused: boolean;
   revision: number;
-  settings: Conditions & { environment: Environment } & Record<
-      | "initial_adaptive"
-      | "initial_instinct"
-      | "seed"
-      | "rock_count"
-      | "season_steps"
-      | "current_speed"
-      | "nutrition"
-      | "spore_energy"
-      | "food"
-      | "regen"
-      | "living"
-      | "movement"
-      | "thinking"
-      | "learning"
-      | "mutation",
-      number
-    >;
+  settings: Settings;
+  registered_brains: string[];
   width: number;
   height: number;
   sight: number;
@@ -92,8 +179,10 @@ export type Frame = {
   remaining: number;
   selected: number | null;
   brain: Brain | null;
+  equations: Equations | null;
   metrics: Metric;
 };
+
 type Store = {
   frame?: Frame;
   comparison?: { outputs: number[]; label: string };
@@ -106,6 +195,7 @@ type Store = {
   zoom: number;
   follow: boolean;
 };
+
 export const useLab = create<Store>(() => ({
   history: [],
   error: "",
@@ -116,8 +206,21 @@ export const useLab = create<Store>(() => ({
   zoom: 1,
   follow: false,
 }));
+
 export const update = useLab.setState;
 let socket: WebSocket;
+
+function muteLabel(before: boolean[][], after: boolean[][]): string {
+  for (let l = 0; l < after.length; l++) {
+    for (let i = 0; i < after[l].length; i++) {
+      if (after[l][i] !== before[l]?.[i]) {
+        const prefix = after.length > 1 ? `L${l + 1} · Neuron ${i + 1}` : `Neuron ${i + 1}`;
+        return `${prefix} ${after[l][i] ? "muted" : "enabled"}`;
+      }
+    }
+  }
+  return "Neuron updated";
+}
 
 export function connect() {
   socket = new WebSocket(
@@ -147,7 +250,7 @@ export function connect() {
       return;
     }
     const frame: Frame = data;
-    if (frame.night === undefined) {
+    if (frame.settings?.predictive === undefined) {
       socket.close();
       update({
         error:
@@ -175,25 +278,25 @@ export function connect() {
       old.selected === frame.selected &&
       frame.intervention
     ) {
-      const index =
-        frame.brain?.muted.findIndex((m, i) => m !== old.brain!.muted[i]) ?? -1;
       const label =
         frame.intervention === "place"
           ? old.food.length === old.settings.food
             ? "Oldest food replaced"
             : "Food placed"
-          : frame.intervention === "mute"
-            ? `Neuron ${index + 1} ${frame.brain?.muted[index] ? "muted" : "enabled"}`
+          : frame.intervention === "mute" && frame.brain
+            ? muteLabel(old.brain.muted, frame.brain.muted)
             : "One step later";
       comparison = { outputs: old.brain.outputs, label };
     }
     update({ frame, history, comparison });
   };
 }
+
 export function send(op: string, values: Record<string, unknown> = {}) {
   if (socket.readyState === WebSocket.OPEN)
     socket.send(JSON.stringify({ op, ...values }));
 }
+
 export function zoomBy(delta: number) {
   const zoom = Math.min(3, Math.max(1, useLab.getState().zoom + delta));
   update(zoom === 1 ? { zoom, follow: false } : { zoom });

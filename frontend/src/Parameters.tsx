@@ -13,7 +13,7 @@ const ranges: Record<Key, [number, number, number]> = {
   living: [0, 0.5, 0.01],
   movement: [0, 0.1, 0.005],
   thinking: [0, 0.04, 0.001],
-  learning: [0, 20, 0.5],
+  learning: [0, 5, 0.05],
   mutation: [0, 0.3, 0.01],
 };
 
@@ -34,30 +34,83 @@ function control(name: Key, frame: Frame) {
   return { key, label, value: frame.settings[key] };
 }
 
+export function inputCount(settings: Frame["settings"]) {
+  const base =
+    settings.environment === "pond"
+      ? 6
+      : settings.environment === "archipelago"
+        ? 12
+        : 9;
+  return base + 3 * (Number(settings.poison_rate > 0) + Number(settings.memory));
+}
+
+export function weightCounts(
+  inputs: number,
+  hidden: number[],
+  hasValue: boolean,
+  plastic: "none" | "output" | "all",
+) {
+  const dims = [inputs, ...hidden, 3];
+  let total = 0;
+  for (let i = 0; i < dims.length - 1; i++) {
+    total += (dims[i] + 1) * dims[i + 1];
+  }
+  const lastIn = hidden.length ? hidden.at(-1)! : inputs;
+  const outWeights = (lastIn + 1) * 3;
+  const valWeights = hasValue ? lastIn + 1 : 0;
+  total += valWeights;
+  const plasticWeights =
+    plastic === "none"
+      ? 0
+      : plastic === "output"
+        ? outWeights + valWeights
+        : total;
+  const hiddenUnits = hidden.reduce((sum, n) => sum + n, 0);
+  return { total, plastic: plasticWeights, hiddenUnits };
+}
+
 function example(name: Key, f: Frame) {
   const { value } = control(name, f);
   const { living, movement, thinking, learning } = f.settings;
-  const round = (n: number) => Number(n.toFixed(5));
+  const round = (n: number) => Number(n.toFixed(4));
+  const inputs = inputCount(f.settings);
+  const adap = weightCounts(
+    inputs,
+    f.settings.adaptive.hidden,
+    false,
+    f.settings.adaptive.plastic,
+  );
+  const pred = weightCounts(
+    inputs,
+    f.settings.predictive.hidden,
+    true,
+    f.settings.predictive.plastic,
+  );
   switch (name) {
     case "food":
       return `There are ${f.metrics.food} items in the water, with room for ${value - f.metrics.food} more.`;
     case "regen":
       return `While there is room, each step has a ${round(value * 5)}% chance of adding one item.`;
     case "nutrition":
-    case "spore_energy":
-    case "learning": {
-      const gain = name === "learning" ? f.food_values.algae : value;
+    case "spore_energy": {
       const food = name === "spore_energy" ? "spore" : "algae";
-      return `For one ${food} meal with room below the cap, Instinct gains ${gain} energy. Adaptive gets ${gain} − ${learning} = ${round(gain - learning)} energy after the update.`;
+      return `One ${food} meal adds ${value} energy before the 200 cap, reinforces Adaptive by ${round((f.settings.adaptive.rate * value) / 25)} × trace, and adds +${value} to Predictive's step reward.`;
+    }
+    case "learning": {
+      const aCost = round((learning * adap.plastic) / 1000);
+      const pCost = round((learning * pred.plastic) / 1000);
+      return `Each step, Adaptive pays ${aCost} energy (${adap.plastic} plastic weights) and Predictive pays ${pCost} energy (${pred.plastic} plastic weights). Instinct pays 0.`;
     }
     case "current_speed":
       return `In 20 steps a food item on the center line drifts ${round(value * 20)} units east.`;
     case "mutation":
       return value === 0
-        ? "Newborns get exact copies of the original weights. Random exploration can still produce different behavior."
+        ? "Newborns get exact copies of their parent's birth weights. Random exploration can still produce different behavior."
         : `About 68% of weight changes fall between −${value} and +${value}. Every inherited weight gets its own draw.`;
-    default:
-      return `At speed 2 with eight neurons enabled, one step costs ${living} for living + ${round(4 * movement)} for swimming + ${round(8 * thinking)} for thinking = ${round(living + 4 * movement + 8 * thinking)} energy before meals.${f.settings.evolve_sensors ? " Sensor upkeep adds 0.01 at sight range 125, scaling with range squared." : ""}`;
+    default: {
+      const units = pred.hiddenUnits;
+      return `At speed 2 with ${units} enabled hidden units, one step costs ${living} living + ${round(4 * movement)} swimming + ${round(units * thinking)} thinking = ${round(living + 4 * movement + units * thinking)} energy before plasticity upkeep and meals.${f.settings.evolve_sensors ? " Sensor upkeep adds 0.01 at sight range 125, scaling with range squared." : ""}`;
+    }
   }
 }
 

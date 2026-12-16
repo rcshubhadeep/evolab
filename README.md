@@ -1,25 +1,20 @@
 # EvoLab
 
-**If thinking costs energy, how much intelligence will evolution pay for?**
+**If thinking and learning cost energy, how much intelligence will evolution pay for?**
 
-In four aquatic habitats, two kinds of neural swimmers compete for food. Both pass on mutated
-weights. Adaptive swimmers also spend energy updating their brains during life.
-Pause the pond, change food availability or silence a neuron to see how a
-swimmer's next decision changes.
+In four aquatic habitats, three built-in kinds of neural swimmers — plus any custom
+network and learning algorithm you write in Python — compete for food. All types
+pass mutated birth weights to offspring; learners also pay ongoing energy upkeep
+to update their weights during life. Pause the pond, mute any hidden neuron,
+place food, or inspect the exact equations governing the selected creature.
 
-[Run all four worlds from the CLI, WebSocket API and Python](docs/worlds.md)
-includes runnable commands, a client, world-specific settings and instructions
-for moving a saved experiment between interfaces.
-
-[How the parameters affect survival and evolution](docs/parameters.md)
-explains the energy budget and inheritance with worked examples. In the lab,
-click a slider name or **Guide** beside **Parameters**. From a terminal use
-`uv run evolab explain learning` or omit the name to see all live controls.
-In Python, use `print(world.state.settings.explain("learning"))`.
+- [Run all habitats from the CLI, WebSocket API and Python](docs/worlds.md)
+- [How energy, plasticity upkeep and inheritance work](docs/parameters.md)
 
 ## Run locally
 
-Use uv with Python 3.12 and Node.js 22.12+ with npm. From this checkout, run
+Use [uv](https://docs.astral.sh/uv/) with Python 3.12+ and Node.js 22.12+ with npm.
+From the repository root:
 
 ```sh
 uv sync --locked
@@ -28,174 +23,253 @@ npm run build --prefix frontend
 uv run evolab serve
 ```
 
-Open [127.0.0.1:8000](http://127.0.0.1:8000). Each tab owns its own simulation.
-**Download a snapshot before refreshing or closing the tab** to keep your run.
-The server runs locally, and the web UI is served from `frontend/dist`.
-For frontend development, run `npm run dev --prefix frontend` in another
-terminal alongside the server on port 8000. Vite proxies the WebSocket.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Each browser tab owns an
+independent simulation. **Download a snapshot before refreshing or closing the
+tab** to keep a run.
 
-## Choose the starting population
+For live frontend development with hot reload, run the backend in one terminal
+and Vite in another:
 
-Click **Starting population** under the live counts or open **Reset experiment**.
-Enter the adaptive and instinct counts separately, then click **Reset pond**.
-The combined limit is 96. Either count can be zero. Pause before resetting to
-inspect the new population at step zero. The **+** buttons add swimmers to
-the running experiment without changing its starting counts.
+```sh
+# Terminal 1
+uv run evolab serve
 
-Resets and new snapshots remember the chosen counts. Each fresh browser tab
-starts with nine of each. Older snapshots retain their living swimmers and
-use nine of each for future resets.
+# Terminal 2
+npm run dev --prefix frontend
+```
 
-## Choose a habitat
+Vite proxies `/ws` to port 8000.
 
-Click the habitat name above the water, select a map and press **Reset pond**.
-This starts a new experiment. Save a snapshot first to preserve the previous run.
+## The three swimmer types
 
-| Habitat | What changes | Try this |
-| --- | --- | --- |
-| Open Pond | Reflecting walls, algae only, six sensory inputs | Use this as the original seeded baseline. |
-| Archipelago | 1–12 rocky islands block travel and food visibility | Change the rock count. Inspect the three bank sensors near a passage. |
-| Seasonal Lagoon | Algae and spores exchange values every 500 steps by default | Set the season length during setup or click **Swap values** to switch immediately and restart the countdown. |
-| Tidal Channel | An eastward current moves food and swimmers fastest down the middle | Load the same snapshot twice and compare current strengths 0 and 2. |
+All three built-in types share the same body, sensors and action outputs (turn,
+thrust and eat). They differ in whether and how their brain weights change during
+a single lifetime:
 
-Green leaves are algae and golden clusters are spores. Outside Open Pond,
-each non-toxic food item has an equal chance of being either type. The legend shows
-current energy per meal. Sliders change those values live. The sprout tool lets
-you place either food in open water. The inspector tracks meals per type.
+| Type | Color | How it learns during life | Plasticity upkeep |
+| --- | --- | --- | --- |
+| **Instinct** | Amber | **No lifetime learning.** Weights stay fixed from birth to death. Behavior only improves across generations via random mutation and selection. | None (0 plastic weights) |
+| **Adaptive** | Teal | **Meal-triggered REINFORCE.** Keeps a fading eligibility trace of recent policy gradients and updates plastic weights only when it eats (positively for food, negatively for poison), then resets the trace. | `learning × plastic_weights / 1000` per step |
+| **Predictive** | Violet | **Online TD($\lambda$) actor-critic.** Adds a value head $V(s)$ that predicts future discounted energy. On every step it computes the net energy change $r$ and temporal-difference surprise $\delta = r + \gamma V(s') - V(s)$, updating both policy and value weights via eligibility traces. | `learning × plastic_weights / 1000` per step |
 
-The channel wraps horizontally for sensing, feeding and motion. Its current
-is steady, with peak speed in world units per step. Only swimming effort
-contributes to movement cost. Archipelago rocks have fixed locations and a
-circular collision boundary. Adding rocks keeps the existing locations.
+All three types pass **mutated birth weights** (not learned lifetime changes or
+neuron mutes) to their offspring. When two or more types share the same hidden
+layer shape and activation, their founders start as matched sets with identical
+initial policy weights for fair comparison.
 
-## Add experimental conditions
+## Customize brains and starting counts
 
-Click **Conditions** beside the habitat name. Choose individual conditions or
-**Enable all**, then **Reset pond**. The conditions work together in any
-habitat. All start disabled. **Clear** turns them off for the next reset.
-Save a snapshot first if you want to return to your current experiment.
+Click **Brains & starting counts** in the left panel (or the reset icon in the
+header) to configure each type before resetting:
 
-- **Poisonous food** adds pink, spiked food. Both types lose 18 energy on a
-  toxic meal. Adaptive swimmers receive negative reinforcement and pay their
-  usual learning cost.
-- **Day and night** reduces sensory range to 35% at night. Watch the lobes
-  shrink and the sight reading change in the Inspector.
-- **Moving food** gives each item its own heading. Fine lines show its path.
-- **Short-term memory** adds three fading food signals. Compare runs with
-  this option on and off to investigate tracking or foraging at night.
-- **Sensor evolution** lets descendants inherit and vary sight range and
-  side sensor angles. Longer sight costs more energy. Compare a swimmer's
-  traits with the population mean in the Inspector.
+- **Starting counts:** set `predictive`, `adaptive`, and `instinct` counts
+  independently (up to 96 swimmers total). Either count can be zero.
+- **Hidden layers:** 0 to 3 hidden layers, each with 1 to 64 units. Removing all
+  hidden layers gives a linear policy straight from sensors to outputs.
+- **Activation:** `tanh` or `ReLU`.
+- **Plastic layers** (`adaptive` and `predictive`): update only the `output`
+  head(s), or `all` layers in the network via batched PyTorch autograd.
+- **Learning hyperparameters:** `rate` and `trace_decay` for Adaptive;
+  `actor_rate`, `critic_rate`, `discount` ($\gamma$), and `trace_decay` ($\lambda$)
+  for Predictive.
 
-Run all five together with `uv run evolab run --config configs/conditions.json --steps 2000`.
-The [experiment guide](docs/worlds.md#experimental-conditions) covers JSON keys,
-Python, the WebSocket API and what each measurement can tell you.
+Every design option works identically from JSON configs, the WebSocket API, and
+Python (`Settings`). Partial updates are deep-merged, so changing
+`{"predictive": {"count": 12}}` keeps the rest of Predictive's architecture.
 
-## How autonomous are the swimmers?
+## Inspect brains and governing equations
 
-The policy chooses steering, thrust and whether to try to eat. There is no
-target selector or programmed route to food. Several choices shape behavior.
+Select any creature to open it in the **Inspector**:
 
-- Directional sensors report the strongest food signal on the left, in front
-  and on the right. The other three inputs are neighbor proximity, energy and
-  speed. Mixed habitats add three separate spore signals. Archipelago adds
-  three rays that measure rock proximity. Toxic food and memory each add
-  three optional inputs, for a maximum of 18 in Archipelago.
-- The simulator provides forward motion even at minimum thrust, reduces initial
-  turn weights and adds 0.75 to the initial eat bias. It reflects collisions
-  and resolves a successful eating attempt using the nearest item within 15 units.
-- Swimmers cannot read food values, season numbers or a current vector.
-  Adaptive swimmers update only their output weights. Each meal reinforces
-  recent actions according to signed food energy. Poison reverses the direction
-  of the update. Collisions and death have no explicit reward. The learning cost affects
-  survival through the energy budget. Instinct swimmers never update during life.
+- **Multi-layer neural map:** renders 0–3 hidden layers and up to 160 strongest
+  connections per layer (showing the count when capped). Click any hidden neuron
+  to mute or re-enable it and compare pre-noise outputs while paused.
+- **Governing equations:** shows the exact Decision, Energy per step, and
+  Learning equations for the selected creature. Hover or click any symbol to
+  highlight every place it appears and read its plain-English name, meaning, and
+  current live value. Predictive creatures also display live $V(s)$, step reward
+  $r$, and TD surprise $\delta$.
 
-Learning is an experimental mechanism. A successful meal or surviving lineage
-alone does not establish that a swimmer learned to navigate or adapted to a season.
+The same equations are generated by the engine for the CLI and Python:
 
-## Three experiments
+```sh
+uv run evolab inspect --config configs/predictive.json --steps 10
+uv run evolab inspect --load run.json --id 3
+uv run evolab explain predictive.discount
+```
 
-1. **Follow a single swimmer.** Pause, open Reset experiment and choose one
-   adaptive swimmer. Click the focus icon in the inspector. Zoom out to return
-   to the whole pond. Drag to pan while zoomed in with follow disabled.
-2. **Change a decision.** Pause, click a swimmer, select the sprout tool and
-   press **In front of #** or click inside a visible lobe. A ring marks the
-   new food. At capacity it replaces the oldest item. Check **Before → Now**
-   under Neural activity. Click a middle neuron to mute it, then click the
-   step button beside Play. Each comparison uses the previous action as its
-   baseline. Click the crossed-out neuron again to enable it. Press Escape
-   to leave placement mode. A weaker food signal may leave outputs unchanged.
-   The preview uses current observations. Food movement, regrowth and
-   exploration noise can alter the next action.
-3. **Fork a run.** Add competitors with the population controls, then download
-   a snapshot. Load the same file in two tabs. Set Learning to 0 in one
-   and 10 in the other. Compare the same elapsed step count. For exact
-   stopping points use Python. Repeat over several seeds before drawing conclusions.
+```python
+from evolab import Settings, World
 
-## Headless runs
+world = World(Settings(predictive={"count": 6, "hidden": [16, 8]}))
+world.run(20)
+print(world.describe(world.state.swimmers[0]))
+```
 
-The same engine runs without Node or a browser.
+## Write your own network and learning algorithm in Python
+
+You can define a custom neural network (for example a PyTorch `nn.Module` with
+recurrence, residual blocks, Hebbian plasticity, or your own RL update) by
+subclassing `CustomBrain` and registering it with `@register_brain`.
+
+```python
+import numpy as np
+import torch
+from torch import nn
+from evolab import CustomBrain, decode_array, encode_array, register_brain
+
+
+@register_brain("my_learner")
+class MyLearner(CustomBrain):
+    def __init__(self, inputs: int, hidden: int, lr: float):
+        self.inputs, self.hidden, self.lr = inputs, hidden, lr
+        self.net = nn.Sequential(nn.Linear(inputs, hidden), nn.Tanh(), nn.Linear(hidden, 3))
+        self.born = {k: v.detach().cpu().numpy().copy() for k, v in self.net.state_dict().items()}
+
+    @classmethod
+    def create(cls, rng: np.random.Generator, inputs: int, params: dict):
+        brain = cls(inputs, int(params.get("hidden", 12)), float(params.get("lr", 0.005)))
+        with torch.no_grad():
+            for name, p in brain.net.named_parameters():
+                arr = rng.normal(0, 0.4, size=p.shape).astype(np.float32)
+                if name == "2.bias":
+                    arr[2] += 0.75
+                p.copy_(torch.from_numpy(arr))
+        brain.born = {k: v.detach().cpu().numpy().copy() for k, v in brain.net.state_dict().items()}
+        return brain
+
+    def spawn(self, rng: np.random.Generator, mutation: float):
+        child = MyLearner(self.inputs, self.hidden, self.lr)
+        with torch.no_grad():
+            child.net.load_state_dict({
+                k: torch.from_numpy((arr + rng.normal(0, mutation, arr.shape)).astype(np.float32))
+                for k, arr in self.born.items()
+            })
+        child.born = {k: v.detach().cpu().numpy().copy() for k, v in child.net.state_dict().items()}
+        return child
+
+    @property
+    def enabled_units(self) -> int:
+        return self.hidden  # billed by `thinking`
+
+    @property
+    def plastic_weights(self) -> int:
+        return sum(p.numel() for p in self.net.parameters())  # billed by `learning`
+
+    @torch.inference_mode()
+    def decide(self, inputs: np.ndarray, *, device: str = "cpu") -> np.ndarray:
+        return self.net(torch.as_tensor(inputs, dtype=torch.float32)).numpy()
+
+    def on_next_observation(self, inputs: np.ndarray, *, device: str = "cpu") -> None:
+        pass  # optional: called at start of step t+1 with s' before decide()
+
+    def learn(self, *, inputs, action, noise, reward, meal_gain, device="cpu") -> None:
+        pass  # called each step after movement, costs and meals
+
+    def to_state(self) -> dict:
+        return {
+            "inputs": self.inputs,
+            "hidden": self.hidden,
+            "lr": self.lr,
+            "net": {k: encode_array(v.detach().cpu().numpy()) for k, v in self.net.state_dict().items()},
+            "born": {k: encode_array(v) for k, v in self.born.items()},
+        }
+
+    @classmethod
+    def from_state(cls, state: dict):
+        brain = cls(state["inputs"], state["hidden"], state["lr"])
+        brain.net.load_state_dict({k: torch.from_numpy(decode_array(v)) for k, v in state["net"].items()})
+        brain.born = {k: decode_array(v) for k, v in state["born"].items()}
+        return brain
+```
+
+See [examples/custom_brain.py](examples/custom_brain.py) for a complete runnable
+example. Run your plugin across all three interfaces:
+
+- **Python:**
+  ```python
+  from evolab import Settings, World
+  from my_algo import MyLearner
+
+  world = World(
+      Settings(custom={"my_learner": {"count": 6, "params": {"hidden": 12, "lr": 0.005}}}),
+      brains={"my_learner": MyLearner},
+  )
+  print(world.run(500))
+  ```
+- **Headless CLI:**
+  ```sh
+  uv run evolab run --plugin examples/custom_brain.py --config exp.json --steps 1000
+  ```
+- **Web UI & WebSocket server:**
+  ```sh
+  uv run evolab serve --plugin examples/custom_brain.py
+  ```
+  Loaded plugins appear under **Loaded Python plugins** in **Brains & starting
+  counts**, where you can add them alongside Instinct, Adaptive, and Predictive
+  swimmers.
+
+Optional hooks on `CustomBrain`: override `decide_batch` for vectorized
+execution, `mute(layer, index)` for neuron muting, `inspect(inputs)` for custom
+visualizations, and `equations(swimmer_info, settings_info)` to show your custom
+equations in the Inspector and CLI.
+
+## Habitats and experimental conditions
+
+Click the habitat name above the water (or the **Habitat** / **Conditions** tabs
+in the reset dialog) to choose a map and enable optional conditions:
+
+| Habitat | What changes |
+| --- | --- |
+| **Open Pond** | Reflecting walls, algae only, 6 sensors. |
+| **Archipelago** | 1–12 rocky islands block movement and occlude food; adds 3 bank proximity rays. |
+| **Seasonal Lagoon** | Algae and spores swap energy values every `season_steps` (default 500). |
+| **Tidal Channel** | Eastward current peaks down the center; wraps horizontally for sensing and motion. |
+
+Optional conditions work in any habitat: **Poisonous food** (`poison_rate`, −18
+energy), **Day and night** (`phase_steps`, sight drops to 35% at night),
+**Moving food** (`food_speed`), **Short-term memory** (`memory`, 3 fading food
+traces), and **Sensor evolution** (`evolve_sensors`, heritable sight and side
+angles with sight upkeep `0.01 × (sight / 125)²`).
+
+## Headless CLI and Python runs
 
 ```sh
 uv run evolab run --config configs/pond.json --steps 500 --save pond.json
 uv run evolab run --load pond.json --steps 1000
-uv run evolab run --adaptive 12 --instinct 3 --steps 1000
-uv run evolab run --config configs/archipelago.json --steps 2400
-uv run evolab run --config configs/seasonal.json --steps 2400
-uv run evolab run --config configs/tidal.json --steps 2400
+uv run evolab run --predictive 8 --adaptive 4 --instinct 4 --steps 1000
+uv run evolab run --each 6 --steps 1000
+uv run evolab run --config configs/predictive.json --steps 2000
+uv run evolab inspect --load pond.json --id 1
+uv run evolab explain predictive.discount
 ```
 
-Set `initial_adaptive` and `initial_instinct` in the JSON configuration or
-in Python's `Settings`. The command-line counts override the corresponding
-settings. Use `--pairs 5` as shorthand for five of each.
-
 ```python
-from evolab.world import Settings, World
+from evolab import Settings, World
 
-world = World(Settings(seed=42), pairs=9)
+world = World(Settings(seed=42), each=6)
 world.run(500)
 checkpoint = world.snapshot()
-for cost in (0, 10):
+for cost in (0, 0.2, 1.0):
     branch = World.restore(checkpoint)
     branch.configure({"learning": cost})
     print(cost, branch.run(1000))
 ```
 
-Snapshots contain the world, creatures, weights, neuron masks, learning traces,
-counters and NumPy generator state. Loading pauses playback and starts fresh
-charts. Selection, camera and playback speed belong to the UI. Replay is tested
-on the same CPU environment. Changing device or library versions can change
-floating-point results.
+Snapshots (version 2) store weights and traces as base64 `float32` arrays along
+with settings, counters, mute masks, and NumPy RNG state for exact CPU replay.
 
-## Model
+## Model summary
 
-- Adaptive and instinct swimmers start in pairs with identical initial networks
-  at independently sampled locations. Extra swimmers get independent networks.
-  Each habitat has a capacity of 96 swimmers.
-- An eight-unit tanh hidden layer feeds
-  turn, thrust and eat outputs. PyTorch evaluates independent policies in one
-  batch. Both types receive Gaussian exploration noise before the final tanh.
-- At most one swimmer claims a given meal. The adaptive policy uses a decaying
-  trace of output-layer log-probability gradients. A meal reinforces recent
-  actions and resets the trace. The reward is proportional to food value.
-  This is an experimental learning rule. Its survival benefit is unproven.
-- Each step costs `living + movement × speed² + thinking × enabled hidden units`.
-  With sensor evolution enabled, add `0.01 × (daylight sight / 125)²`.
-  Adaptive swimmers additionally pay `learning` per meal update. All costs
-  are simulated. Muting a neuron changes the modeled cost even though the
-  underlying matrix computation remains dense.
-- Energy is capped at 200. At 180 a swimmer splits its energy with a child
-  if space permits. Offspring inherit the original network with Gaussian
-  mutations, excluding learned changes and masks. Death occurs at zero
-  energy or 3,600 steps.
-- At 1× the server targets 20 steps per second. Regrowth is the expected
-  number of new food items per 20 steps while below capacity. Charts show
-  up to 240 recent samples with independent vertical scales. Hover to read
-  values. Births, deaths and meals are cumulative.
-
-CPU is the default. With a compatible CUDA-enabled PyTorch environment,
-`--device cuda` moves policy inference to the GPU. Physics and learning
-updates remain on the CPU.
+- Each habitat holds up to 96 swimmers (`CAP = 96`). Founders start with 110
+  energy; energy caps at 200. At 180 energy a swimmer splits its energy with an
+  offspring if space permits. Death occurs at $\le 0$ energy or age 3,600 steps.
+- Every step costs:
+  `living + movement × speed² + thinking × enabled_units + learning × plastic_weights / 1000`
+  (plus `0.01 × (daylight_sight / 125)²` when sensor evolution is enabled).
+- At 1× the server targets 20 steps per second. `--device cuda` moves PyTorch
+  policy/autograd execution to GPU when a compatible CUDA PyTorch build is
+  available.
 
 ## Development checks
 
