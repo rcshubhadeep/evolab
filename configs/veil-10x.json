@@ -1,0 +1,42 @@
+{
+  "environment": "veil",
+  "memory": true,
+  "season_steps": 500,
+  "poison_rate": 0.2,
+  "regen": 5,
+  "learning": 0.1,
+  "thinking": 0.002,
+  "signs": 30,
+  "instinct": {
+    "count": 1,
+    "hidden": [
+      80,
+      40
+    ]
+  },
+  "predictive": {
+    "count": 1,
+    "hidden": [
+      80,
+      40
+    ]
+  },
+  "adaptive": {
+    "count": 1,
+    "hidden": [
+      80,
+      40
+    ]
+  },
+  "hybrid": {
+    "count": 1,
+    "instinct_hidden": [
+      80,
+      40
+    ],
+    "learner_hidden": [
+      80,
+      40
+    ]
+  }
+}

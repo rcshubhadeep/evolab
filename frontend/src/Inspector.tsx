@@ -181,11 +181,17 @@ function NetworkMap({
   }
 
   const inputLabels = [
-    ...(settings.environment === "pond"
+    ...(settings.environment === "pond" || settings.environment === "veil"
       ? labels
       : mixedLabels.slice(0, settings.environment === "archipelago" ? 12 : 9)),
-    ...(settings.poison_rate ? ["Tox L", "Tox F", "Tox R"] : []),
-    ...(settings.memory ? ["Mem L", "Mem F", "Mem R"] : []),
+    ...(settings.poison_rate && settings.environment !== "veil"
+      ? ["Tox L", "Tox F", "Tox R"]
+      : []),
+    ...(settings.memory
+      ? settings.environment === "veil"
+        ? ["Last", "Prev", "Time"]
+        : ["Mem L", "Mem F", "Mem R"]
+      : []),
     ...Array.from({ length: settings.signs }, (_, i) => "Sign " + (i + 1)),
   ];
 
@@ -435,7 +441,8 @@ export function Inspector({ frame: f }: { frame: Frame }) {
                     {s.meals} / {s.poison_meals}
                   </b>
                 </>
-              ) : f.settings.environment === "pond" ? (
+              ) : f.settings.environment === "pond" ||
+                f.settings.environment === "veil" ? (
                 <>
                   Meals<b>{s.meals}</b>
                 </>
@@ -452,6 +459,19 @@ export function Inspector({ frame: f }: { frame: Frame }) {
               Offspring<b>{s.offspring}</b>
             </span>
           </div>
+          {f.settings.environment === "veil" &&
+            f.settings.memory &&
+            s.memory && (
+              <div className="vision">
+                <span>
+                  Last meal <b>{(60 * s.memory[0]).toFixed(1)}</b>
+                </span>
+                <span>
+                  Previous <b>{(60 * s.memory[1]).toFixed(1)}</b>
+                </span>
+                <small>Recency {Math.round(100 * s.memory[2])}%</small>
+              </div>
+            )}
           {s.sent !== undefined && (
             <div className="vision">
               <span>

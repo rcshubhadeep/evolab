@@ -4,15 +4,19 @@ import type { Conditions, Environment, Frame } from "./lab";
 import descriptions from "../../src/evolab/conditions.json";
 import preset from "../../configs/conditions.json";
 
-const keys = Object.keys(descriptions).filter(k=>k!=="signs") as (keyof Conditions)[];
+const keys = Object.keys(descriptions).filter(
+  (k) => k !== "signs" && k !== "frozen",
+) as (keyof Conditions)[];
 export function conditionCount(settings: Conditions) {
   return keys.filter((k) => settings[k]).length;
 }
 
 export function ConditionsForm({
+  env,
   settings,
   change,
 }: {
+  env: Environment;
   settings: Conditions;
   change: (s: Conditions) => void;
 }) {
@@ -53,7 +57,9 @@ export function ConditionsForm({
         </button>
       </div>
       {keys.map((key) => {
-        const { label, effect, selection } = descriptions[key];
+        const info = descriptions[key];
+        const { label, effect, selection } =
+          env === "veil" && "veil" in info ? info.veil : info;
         const value = settings[key];
         const numeric = typeof value === "number";
         return (
@@ -114,6 +120,10 @@ export const habitats = {
   seasonal: [
     "Seasonal Lagoon",
     "Algae and spores trade energy values each season. Swimmers must learn from meals.",
+  ],
+  veil: [
+    "Veil Basin",
+    "An invisible toxic bloom shifts each season. Only a swimmer that eats knows the outcome.",
   ],
   tidal: [
     "Tidal Channel",
@@ -181,7 +191,7 @@ export function HabitatPicker({
           />
         </label>
       )}
-      {env === "seasonal" && (
+      {(env === "seasonal" || env === "veil") && (
         <label>
           Steps per season
           <input

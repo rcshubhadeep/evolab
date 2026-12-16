@@ -1,10 +1,20 @@
 {
+  "frozen": {
+    "label": "Freeze lifetime learning",
+    "effect": "Keep policy and critic weights fixed throughout life. Sensing, memory, exploration and energy costs stay active.",
+    "selection": "Reproduction and birth mutation still operate, so evolution can continue."
+  },
   "signs": {
     "label": "Communication",
     "effect": "Zero disables signals. Three signs plus silence are free. Thirty signs selects 10x accounting. Each swimmer hears the nearest neighbour within 125 units one step later.",
     "selection": "The signs carry no assigned meaning or reward. A swimmer can use or ignore them."
   },
   "poison_rate": {
+    "veil": {
+      "label": "Toxic coverage",
+      "effect": "Fraction of the basin covered by the hidden bloom. All algae look alike. Eating inside costs 18 energy.",
+      "selection": "A meal can reveal a local hazard until the bloom shifts."
+    },
     "label": "Poisonous food",
     "effect": "Fraction of new food that is toxic. Each toxic meal costs 18 energy, reversing Adaptive updates and giving Predictive swimmers a sharp negative reward.",
     "selection": "Swimmers that learn or inherit a tendency to skip toxic meals may leave more offspring."
@@ -20,6 +30,11 @@
     "selection": "Movement can favor anticipation. Swimmers receive no velocity signal."
   },
   "memory": {
+    "veil": {
+      "label": "Meal memory",
+      "effect": "Swimmers sense the last two meal energy changes and a recency trace that fades by 1% each step.",
+      "selection": "Offspring can inherit a response to these inputs. They start with empty memories."
+    },
     "label": "Short-term memory",
     "effect": "All swimmer types get three fading traces of recent food signals. Each step retains 90% of the previous trace.",
     "selection": "Swimmers may evolve to use changes in signals to track food. Newborns start with empty traces."

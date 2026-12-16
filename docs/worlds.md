@@ -20,7 +20,9 @@ uv run evolab explain predictive.discount
 | Open Pond | [pond.json](../configs/pond.json) | `pond` | 6 of each built-in type (`[8]` tanh), single algae food. |
 | Archipelago | [archipelago.json](../configs/archipelago.json) | `archipelago` | 9 rocky islands (`rock_count` 1–12) occlude food and add 3 bank sensors. |
 | Seasonal Lagoon | [seasonal.json](../configs/seasonal.json) | `seasonal` | Algae and spores swap energy values every 500 steps (`season_steps` 20–10000). |
+| Veil Basin | [Normal](../configs/veil.json) · [10×](../configs/veil-10x.json) | `veil` | Identical algae, hidden toxicity and private meal memory. [Trials and frozen control](veil-trials/README.md). |
 | Tidal Channel | [tidal.json](../configs/tidal.json) | `tidal` | Eastward current (`current_speed` 0–3) wrapping horizontally. |
+| Veil Basin 10× with lower costs | [veil-10x-low-cost.json](../configs/veil-10x-low-cost.json) | `veil` | 24 founders, smaller learning updates, 30 signs and lower energy costs. [Memory and survival trials](memory-trials/README.md). |
 | All conditions | [conditions.json](../configs/conditions.json) | `pond` | Poison, day/night, moving food, short-term memory, and sensor evolution enabled. |
 | Deep Predictive | [predictive.json](../configs/predictive.json) | `seasonal` | 12 Predictive swimmers with `[16, 16]` ReLU brains in Seasonal Lagoon. |
 | Hybrid vs. Specialists | [hybrid.json](../configs/hybrid.json) | `seasonal` | 12 dual-pathway Hybrids (`[8]` Instinct + `[12]` ReLU Predictive, evolvable $\beta$) competing with Instinct and Predictive in Seasonal Lagoon + poison. |
@@ -52,13 +54,22 @@ uv run evolab inspect --load pred.json --id 1
 uv run evolab inspect --load pred.json --id 1 --json
 ```
 
-Override starting counts with `--instinct`, `--adaptive`, `--predictive`, or
+Override starting counts with `--instinct`, `--adaptive`, `--predictive`, `--hybrid`, or
 `--each N` (total limit 96):
 
 ```sh
 uv run evolab run --predictive 10 --adaptive 5 --instinct 5 --steps 500
 uv run evolab run --each 6 --steps 500
 uv run evolab run --load reef.json --steps 50 --save reef-150.json
+```
+
+Use `--frozen` with a new built-in population to turn off lifetime updates.
+A snapshot preserves this setting. To change population size in the multilayer
+10× trial, `--each 6` starts 24 swimmers with the same architecture.
+
+```sh
+uv run evolab run --config configs/veil.json --frozen --steps 7200
+uv run evolab run --config configs/veil-10x.json --each 6 --steps 7200
 ```
 
 Load a custom Python brain plugin with `--plugin`:
@@ -86,12 +97,16 @@ uv run python examples/ws_run.py configs/predictive.json --steps 100
 ```
 
 Send one JSON object per message to `/ws`. On `reset`, `changes` is deep-merged
-onto the current settings.
+onto the current settings. Add `"fresh":true` to merge onto engine defaults
+instead. This is useful when switching from a 10× run to a standard preset.
 
 | Action | Message |
 | --- | --- |
 | Reset to a habitat | `{"op":"reset","changes":{"environment":"archipelago","rock_count":8}}` |
 | Configure Predictive brain | `{"op":"reset","changes":{"predictive":{"count":12,"hidden":[16,16],"activation":"relu"}}}` |
+| Freeze lifetime updates on reset | `{"op":"reset","changes":{"frozen":true}}` |
+| Compare signal delivery on three copies | `{"op":"compare_signals","steps":100}` |
+| Scale the current brain design | `{"op":"scale"}` |
 | Switch seasons early | `{"op":"season"}` |
 | Change a live slider | `{"op":"config","changes":{"learning":0}}` |
 | Add a creature | `{"op":"add","kind":"predictive"}` |
@@ -115,7 +130,7 @@ from pathlib import Path
 import json
 from evolab import Settings, World
 
-for name in ("pond", "archipelago", "seasonal", "tidal", "predictive"):
+for name in ("pond", "archipelago", "seasonal", "tidal", "veil", "veil-10x", "predictive"):
     raw = json.loads((Path("configs") / f"{name}.json").read_text())
     world = World(Settings().merge(raw))
     print(name, world.run(100))
@@ -128,7 +143,7 @@ from evolab import Settings, World
 
 world = World(Settings(predictive={"count": 4, "hidden": [12, 8]}))
 world.run(10)
-swimmer = world.state.swimmers[0]
+swimmer = next(s for s in world.state.swimmers if s.kind == "predictive")
 world.mute(swimmer, layer=1, index=0)
 print(world.describe(swimmer))
 ```
@@ -207,10 +222,10 @@ brain design.
 
 | Reset key | What the engine does | What to measure |
 | --- | --- | --- |
-| `poison_rate` | Probability (0–1) per new item that it is toxic. Adds 3 directional toxic sensors. Eating poison costs 18 energy, reverses Adaptive updates, and adds −18 to Predictive step reward. | Compare `poison_meals / meals` against `poison_rate` across types. |
+| `poison_rate` | In Veil Basin this sets hidden bloom coverage with no toxic sensors. Elsewhere it sets the probability (0–1) per new item that it is toxic. Only visible poison adds 3 directional toxic sensors. Eating poison costs 18 energy, reverses Adaptive updates, and adds −18 to Predictive step reward. | Compare `poison_meals / meals` against `poison_rate` across types. |
 | `phase_steps` | Steps per day/night phase (0 keeps daylight). Night drops visual range to 35%. | Compare foraging efficiency and `sight` across phases. |
 | `food_speed` | Independent food motion (0–3 units/step) bouncing off walls and rocks. | Compare catches per step against stationary food. |
-| `memory` | Adds 3 fading food traces (`0.9 × prev + 0.1 × peak`) across food types. | Compare night feeding and tracking with `memory` on vs. off. |
+| `memory` | Veil Basin stores the last two meal outcomes and recency. Other worlds use 3 fading food traces (`0.9 × prev + 0.1 × peak`) across food types. | Compare night feeding and tracking with `memory` on vs. off. |
 | `evolve_sensors` | Offspring inherit and mutate daylight `sight` (60–210) and `spread` (20–110°), paying `0.01 × (sight / 125)²` per step. | Track `mean_sight` and `mean_spread` over generations. |
 
 ## 5. Verify cross-interface parity
@@ -219,7 +234,6 @@ brain design.
 uv run pytest -q tests/test_interfaces.py
 ```
 
-The automated test verifies every preset (`pond`, `archipelago`, `seasonal`,
-`tidal`, `conditions`, `predictive`) across Python, CLI, and WebSocket API —
-checking identical metrics, snapshots, `equations` output, and round-trip
-snapshot continuation in both directions.
+The test covers all habitats, including both Veil Basin sizes and a frozen run.
+It checks that Python, the CLI and the WebSocket API produce identical metrics,
+snapshots and equations. It also resumes snapshots across interfaces.

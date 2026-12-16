@@ -2,9 +2,11 @@
 
 EvoLab simulates a pond where swimmers compete for food. A neural network
 controls how each swimmer turns, how hard it swims, and when it tries to eat.
-Swimmers that collect enough energy reproduce.
+Swimmers that collect enough energy reproduce. Their offspring inherit a
+mutated copy of the parent's starting network. You can watch a swimmer
+learn during its life, then follow the family to see which behaviours persist.
 
-In the original Open Pond preset, swimmers #1 and #2 start with identical weights.
+In [Open Pond](configs/pond.json), swimmers #1 and #2 start with identical weights.
 The first keeps those weights for life. The second can adjust them after
 each meal, but pays for that ability even when it goes hungry. You can
 [replay the same pond at different costs](#repeat-an-experiment) to see
@@ -32,18 +34,51 @@ uv run evolab serve
 ```
 
 Open [EvoLab](http://127.0.0.1:8000). Each tab runs its own pond.
+The browser starts in Seasonal Lagoon with signals enabled. The CLI and
+Python default to Open Pond. Use `--config configs/signals.json` on the
+command line to match a fresh browser tab.
 Click **Snapshot** to save your run before refreshing, resetting, or
 closing the tab.
 
 ## Communication
 
-New browser tabs start in [Seasonal Lagoon with signals](configs/signals.json).
+A swimmer can send one of three signs or stay silent while it moves and
+eats. On the next step it hears its nearest neighbour within 125 units.
+Signs are free. No sign has a built-in meaning and sending one earns no reward.
+The initial motor weights favour eating and damp turning. Swimmers get no
+rule for when to send a warning or how to react to one.
+
 Click **Learning → Signals** to inspect what a swimmer sends, test how it
 reacts to each sign, or compare normal, muted and shuffled delivery.
 **Presets & conditions** switches setups. **Brain Designer → 10× brains & reset**
 scales the current design and starts one swimmer of each built-in type.
 The [signals guide](docs/signals.md) covers the graphs, energy costs,
 headless commands, Python and WebSocket messages.
+
+## What the experiments show
+
+A swimmer can turn when it hears a sign even at birth. To test whether
+the signal helps, start from the same checkpoint and change what arrives.
+
+```sh
+uv run evolab inspect --config configs/signals.json --steps 1800 --compare-signals 100
+```
+
+The command compares three copies for 100 steps. One receives the original signals, one
+hears silence, and one gets the same non-silent signs shuffled among
+listeners. Check how many deliveries changed before interpreting the result.
+
+- [96 runs across four habitats](docs/signal-trials/README.md) found no
+  consistent survival advantage from intact signals.
+- [48 Veil Basin runs](docs/veil-trials/README.md) showed that learning
+  changed responses to signs. In all four standard-size replays starting
+  at step 5,400, the intact group had fewer births than either control.
+- [Memory and 10× survival](docs/memory-trials/README.md) found no reliable
+  survival benefit from meal memory. With 24 founders, smaller updates and
+  lower costs, all eight 10× ponds kept reproducing through step 14,400.
+  Only three still had multiple brain types.
+
+These experiments leave open whether swimmers can learn a shared warning.
 
 ## Watch a decision change
 
@@ -83,8 +118,17 @@ uv run evolab inspect --config configs/predictive.json --steps 10
 uv run evolab explain hybrid.beta
 ```
 
-All four types pass on a mutated copy of their starting weights.
-Learned changes and neuron mutes stay with the parent.
+Learned changes and neuron mutes stay with the parent. To separate
+lifetime updates from evolution, choose **Freeze lifetime learning**
+under **Presets & conditions**, or start a new run with `--frozen`.
+
+```sh
+uv run evolab run --config configs/veil.json --frozen --steps 7200
+```
+
+Freezing holds policy and critic weights fixed during life. Memory, exploration,
+energy charges, reproduction and birth mutation continue. The control
+supports built-in brains only.
 
 To see what changed, select a swimmer and click **Learning**. The pond
 pauses. In **Decisions**, compare its **Eat** output at birth and now.
@@ -108,9 +152,13 @@ The engine deducts this amount each step before meals.
 living + movement × speed² + thinking × enabled_units + learning × plastic_weights / 1000
 ```
 
-Swimmer #2 has 27 adjustable weights, including biases. At the default
+In Open Pond, swimmer #2 has 27 adjustable weights, including biases. At the default
 `learning` cost, that's `0.2 × 27 / 1000 = 0.0054` extra energy per step.
 Setting `learning` to zero makes updates free. The swimmer still learns.
+
+Communication inputs and outputs are free for built-in brains. In 10× mode,
+thinking costs use one tenth of the enabled units. Upkeep uses the motor
+network with hidden widths divided by ten and rounded up.
 
 With sensor evolution enabled, add `0.01 × (daylight_sight / 125)²` per step.
 See [Energy and inheritance](docs/parameters.md) for worked examples.
@@ -128,14 +176,31 @@ energy each network will use. **Apply & reset pond** starts a new run.
 ![Brain Designer showing the two networks of a Hybrid swimmer](docs/assets/brain-designer.png)
 
 Each network supports up to four hidden layers, with up to 128 units per
-layer and either `tanh` or `relu` activation. Use `[]` for a linear policy.
+layer at standard size or 1,280 in 10× mode. Choose `tanh` or `relu`. Use
+`[]` for a linear policy.
 Set `plastic` to `output` to train just the output layer or `all` to train
 the whole network.
 
-**Export JSON** saves the brain settings and starting counts to
-`evolab-brains.json`. Use **Import JSON** to reuse the design, or pass the
-file to `uv run evolab run --config evolab-brains.json`. Use **Snapshot** to
-keep the habitat and the swimmers' current state as well.
+The **10× brains & reset** button multiplies each draft layer's width by
+ten. A single layer of eight becomes one layer of 80. The separate
+[Veil Basin 10× trial](configs/veil-10x.json) starts with two layers of 80
+and 40 in each pathway. Both setups use 30 signs plus silence. The **10×**
+playback button only changes how fast the simulation runs.
+
+For a longer 10× run, open **Presets & conditions** and choose **Trial ·
+Veil Basin · 10× · Lower costs**. It starts six swimmers of each type
+with meal memory. The learning updates are one tenth as large as in the
+four-founder trial. Energy costs are lower too. The same setup runs headlessly.
+
+```sh
+uv run evolab run --config configs/veil-10x-low-cost.json --steps 14400
+```
+
+**Export JSON** saves the brain settings, sign count and starting counts to
+`evolab-brains.json`. In the browser, switch to the matching scale before
+using **Import JSON**. The importer keeps the current sign count. You can
+also pass the file to `uv run evolab run --config evolab-brains.json`.
+Use **Snapshot** to keep the habitat and the swimmers' current state as well.
 
 ## Habitats
 
@@ -146,9 +211,16 @@ Click the habitat name above the water to switch worlds.
 | [Open Pond](configs/pond.json) | Swimmers eat algae and bounce off the walls. |
 | [Archipelago](configs/archipelago.json) | Rocky islands block movement and hide food. Three extra sensors detect nearby rocks. |
 | [Seasonal Lagoon](configs/seasonal.json) | Algae and spores swap energy values every 500 steps by default. |
+| [Veil Basin](docs/veil-trials/README.md) | A hidden toxic bloom moves every 500 steps. Swimmers remember their last two meals. The trial includes normal and multilayer 10× setups. |
 | [Tidal Channel](configs/tidal.json) | An eastward current carries food and swimmers. Anything that leaves one side reappears on the other. |
 
-**Conditions** lets you add poisonous food, moving food, a day and night
+In Veil Basin, all algae look alike. A hidden band covers 20% of the
+water and moves every 500 steps in the trial presets. A swimmer that eats
+inside loses 18 energy. Its private memory holds the last two meal energy
+changes and a recency signal that decays by 1% per step. Newborns start
+empty. The Inspector shows these values for the selected swimmer.
+
+**Presets & conditions** lets you add poisonous food, moving food, a day and night
 cycle, short-term memory, or inherited changes in sight range and angle.
 [conditions.json](configs/conditions.json) turns on all five in Open Pond.
 

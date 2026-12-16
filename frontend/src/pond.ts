@@ -1,6 +1,13 @@
 import { drawSeabed } from "./seabed";
 import { Application, Graphics, Sprite, Texture } from "pixi.js";
-import { kindColor, send, useLab, zoomBy, type Point, type Swimmer } from "./lab";
+import {
+  kindColor,
+  send,
+  useLab,
+  zoomBy,
+  type Point,
+  type Swimmer,
+} from "./lab";
 
 const TAU = Math.PI * 2;
 const clamp = (x: number, max: number) => Math.max(0, Math.min(max, x));
@@ -85,11 +92,7 @@ function drawSwimmer(
       ...p(-4.6, 9.8 + flap * 0.6),
       ...p(-1.4, 10.4 + flap),
     )
-    .bezierCurveTo(
-      ...p(3.5, 10.8 + flap),
-      ...p(8.5, 4.4),
-      ...p(11.2, 0),
-    )
+    .bezierCurveTo(...p(3.5, 10.8 + flap), ...p(8.5, 4.4), ...p(11.2, 0))
     .closePath()
     .fill({ color, alpha: 0.32 })
     .stroke({ color, width: 1.3 * scale, alpha: 0.95 });
@@ -408,6 +411,10 @@ export async function mountPond(host: HTMLDivElement) {
         Math.atan2(Math.sin(diff), Math.cos(diff)) * (frame.paused ? 1 : 0.45);
       const x = t.pos[0] * sx - offsetX,
         y = t.pos[1] * sy - offsetY;
+      if (state.visit?.id === s.id) {
+        host.style.setProperty("--gift-x", clamp(x, w) + "px");
+        host.style.setProperty("--gift-y", clamp(y, h) + "px");
+      }
       const color = kindColor(s.kind).pond;
       const angle = Math.atan2(Math.sin(t.angle) * sy, Math.cos(t.angle) * sx);
       light(x, y, 42 * scale, color, 0.17);

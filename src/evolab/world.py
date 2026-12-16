@@ -134,6 +134,7 @@ class Settings(Model):
     poison_rate: float = Field(default=0, ge=0, le=1)
     phase_steps: int = Field(default=0, ge=0, le=10000)
     food_speed: float = Field(default=0, ge=0, le=3)
+    frozen: bool = False
     memory: bool = False
     evolve_sensors: bool = False
 
@@ -148,7 +149,7 @@ class Settings(Model):
         return (
             self.signs
             + input_count(self.environment)
-            + 3 * (int(self.poison_rate > 0) + self.memory)
+            + 3 * (int(self.poison_rate > 0 and self.environment != "veil") + self.memory)
         )
 
     def scaled(self) -> Settings:
@@ -167,6 +168,8 @@ class Settings(Model):
         return Settings.model_validate(data)
 
     def allows(self, kind: FoodKind) -> bool:
+        if self.environment == "veil":
+            return kind == "algae"
         if kind == "poison":
             return self.poison_rate > 0
         return kind == "algae" or self.environment != "pond"
@@ -202,6 +205,8 @@ class Settings(Model):
 
         def fmt_top(key: str):
             info = controls[key]
+            if self.environment == "veil":
+                info = info.get("veil", info)
             field = fields[key]
             value = getattr(self, key)
             setting = str(value).lower() if isinstance(value, bool) else f"{value:g}"
@@ -268,6 +273,8 @@ class Settings(Model):
         ):
             if max(widths, default=0) > limit:
                 raise ValueError(f"Maximum hidden width is {limit}")
+        if self.frozen and self.custom:
+            raise ValueError("Frozen trials require built-in brains")
         for name in self.custom:
             if not name or not name.replace("_", "").replace("-", "").isalnum():
                 raise ValueError(f"Invalid custom species name {name!r}")
@@ -422,7 +429,10 @@ class State(Model):
             if (
                 not clear(s.pos, rocks, RADIUS)
                 or (not self.settings.evolve_sensors and (s.sight != SIGHT or s.spread != 60))
-                or any(v < 0 or v > 1 for v in s.memory)
+                or any(
+                    not (-1 if self.settings.environment == "veil" and i < 2 else 0) <= v <= 1
+                    for i, v in enumerate(s.memory)
+                )
             ):
                 raise ValueError("Invalid swimmer for environment")
 
@@ -511,8 +521,14 @@ class World:
     def sight(self, swimmer):
         return swimmer.sight * (0.35 if self.night else 1)
 
+    def toxic_at(self, x: float) -> bool:
+        """Veil Basin's hidden bloom covers a fraction of the water, wrapping horizontally."""
+        cfg = self.state.settings
+        offset = ((cfg.seed * 0.61803398875) + (self.state.season - 1) * 0.38196601125) % 1
+        return (x / WIDTH - offset) % 1 < cfg.poison_rate
+
     def change_season(self):
-        if self.state.settings.environment != "seasonal":
+        if self.state.settings.environment not in ("seasonal", "veil"):
             raise ValueError("This habitat has no seasons")
         self.state.season += 1
         self.state.season_age = 0
@@ -570,7 +586,9 @@ class World:
         cfg = self.state.settings
         for _ in range(count):
             point = self.spawn_point(14)
-            if cfg.poison_rate and self.rng.random() < cfg.poison_rate:
+            if cfg.environment == "veil":
+                kind = "algae"
+            elif cfg.poison_rate and self.rng.random() < cfg.poison_rate:
                 kind = "poison"
             else:
                 kind = (
@@ -696,11 +714,11 @@ class World:
                 [s.speed / 3 for s in swimmers],
             ]
         )
-        if cfg.environment != "pond":
+        if cfg.environment not in ("pond", "veil"):
             sensors.extend(food_signal("spores"))
         if rocks:
             sensors.extend(banks.T)
-        if cfg.poison_rate:
+        if cfg.poison_rate and cfg.environment != "veil":
             sensors.extend(food_signal("poison"))
         if cfg.memory:
             sensors.extend(np.array([s.memory for s in swimmers]).T)
@@ -713,7 +731,7 @@ class World:
         if cfg.signs:
             inputs = inputs[:, : -cfg.signs]
         peak = inputs[:, :3]
-        if cfg.environment != "pond":
+        if cfg.environment not in ("pond", "veil"):
             peak = np.maximum(peak, inputs[:, 6:9])
         if cfg.poison_rate:
             peak = np.maximum(peak, inputs[:, -6:-3])
@@ -746,6 +764,17 @@ class World:
         }
 
     def equations(self, swimmer: Swimmer) -> dict[str, Any]:
+        result = self._equations(swimmer)
+        if self.state.settings.frozen:
+            result["sections"][-1] = {
+                "title": "Frozen policy",
+                "lines": [
+                    "Lifetime updates are off. Memory, energy costs and evolution remain active."
+                ],
+            }
+        return result
+
+    def _equations(self, swimmer: Swimmer) -> dict[str, Any]:
         """Structured equations and live term explanations governing the selected swimmer."""
         cfg = self.state.settings
         costs = self.step_cost_breakdown(swimmer)
@@ -1386,7 +1415,11 @@ class World:
         swimmers = state.swimmers
         inputs = self.observe()
         state.tick += 1
+        if cfg.environment == "veil":
+            state.season_age += 1
         if not swimmers:
+            if cfg.environment == "veil" and state.season_age >= cfg.season_steps:
+                self.change_season()
             return
 
         noise = self.rng.standard_normal((len(swimmers), OUTPUTS)).astype(np.float32)
@@ -1404,7 +1437,28 @@ class World:
         for kind, indices in groups.items():
             idx = np.asarray(indices, dtype=np.intp)
             group_brains = [swimmers[i].brain for i in indices]
-            if kind == "instinct":
+            if cfg.frozen:
+                if kind == "hybrid":
+                    a = forward_instinct(
+                        [b.instinct for b in group_brains],
+                        inputs[idx],
+                        cfg.hybrid.instinct_config,
+                        self.device,
+                    )
+                    b = forward_instinct(
+                        [b.learner for b in group_brains],
+                        inputs[idx],
+                        cfg.hybrid.learner_config,
+                        self.device,
+                    )
+                    logits[idx] = (
+                        a + np.array([v.beta for v in group_brains], dtype=np.float32)[:, None] * b
+                    )
+                else:
+                    logits[idx] = forward_instinct(
+                        group_brains, inputs[idx], getattr(cfg, kind), self.device
+                    )
+            elif kind == "instinct":
                 logits[idx] = forward_instinct(group_brains, inputs[idx], cfg.instinct, self.device)
             elif kind == "adaptive":
                 logits[idx] = step_adaptive(
@@ -1428,7 +1482,7 @@ class World:
                     group_brains, inputs[idx], device=self.device
                 )
 
-        if cfg.memory:
+        if cfg.memory and cfg.environment != "veil":
             self.update_memory(inputs)
         noisy = logits + noise * NOISE
         actions = np.tanh(noisy[:, :3])
@@ -1438,6 +1492,8 @@ class World:
         step_costs = np.empty(len(swimmers), dtype=float)
         for i, s in enumerate(swimmers):
             s.age += 1
+            if cfg.environment == "veil" and cfg.memory:
+                s.memory = (s.memory[0], s.memory[1], s.memory[2] * 0.99)
             self.move(s, actions[i])
             cost = self.step_cost_breakdown(s)["total"]
             s.energy -= cost
@@ -1461,6 +1517,8 @@ class World:
                 s.meals += 1
                 s.last_meal = state.tick
                 kind = state.food[target].kind
+                if cfg.environment == "veil" and self.toxic_at(state.food[target].pos[0]):
+                    kind = "poison"
                 if kind == "spores":
                     state.spore_meals += 1
                     s.spore_meals += 1
@@ -1469,8 +1527,12 @@ class World:
                     s.poison_meals += 1
                     s.last_poison = state.tick
                 gain = float(values[kind])
+                if cfg.environment == "veil" and cfg.memory:
+                    s.memory = (min(gain, 200 - s.energy) / 60, s.memory[0], 1.0)
                 s.energy = min(200.0, s.energy + gain)
                 meal_gains[i] = gain
+                if cfg.frozen:
+                    continue
                 if s.kind == "adaptive":
                     s.brain.reward_meal(gain, cfg.adaptive.rate)
                 elif s.kind == "hybrid" and cfg.hybrid.learner == "adaptive":
@@ -1478,7 +1540,11 @@ class World:
             for target in sorted(consumed, reverse=True):
                 state.food.pop(target)
 
+        if cfg.environment == "veil" and state.season_age >= cfg.season_steps:
+            self.change_season()
         for i, s in enumerate(swimmers):
+            if cfg.frozen:
+                continue
             gain_val = meal_gains[i] or 0.0
             step_reward = gain_val - step_costs[i]
             if s.kind == "predictive" or (

@@ -61,14 +61,33 @@ def test_every_setting_has_guidance():
         assert Settings().explain(key)
 
 
-@pytest.mark.parametrize("name", [*get_args(Environment), "conditions", "predictive", "hybrid"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        *get_args(Environment),
+        "veil-10x",
+        "veil-10x-low-cost",
+        "veil-frozen",
+        "conditions",
+        "predictive",
+        "hybrid",
+    ],
+)
 def test_interface_parity(name, tmp_path, monkeypatch, capsys):
-    config = CONFIGS / f"{name}.json"
+    frozen = name == "veil-frozen"
+    config = CONFIGS / ("veil.json" if frozen else f"{name}.json")
     raw = json.loads(config.read_text())
+    if frozen:
+        raw["frozen"] = True
     settings = Settings().merge(raw)
-    expected_env = {"conditions": "pond", "predictive": "seasonal", "hybrid": "seasonal"}.get(
-        name, name
-    )
+    expected_env = {
+        "veil-10x": "veil",
+        "veil-10x-low-cost": "veil",
+        "veil-frozen": "veil",
+        "conditions": "pond",
+        "predictive": "seasonal",
+        "hybrid": "seasonal",
+    }.get(name, name)
     assert settings.environment == expected_env
     reference = World(settings)
     cli_save = tmp_path / "cli.json"
@@ -98,7 +117,9 @@ def test_interface_parity(name, tmp_path, monkeypatch, capsys):
         assert frame["food_values"] == reference.food_values
         for _ in range(5):
             frame = command("step")
-        metrics = run_cli("--config", config, "--steps", 5, "--save", cli_save)
+        metrics = run_cli(
+            "--config", config, "--steps", 5, "--save", cli_save, *(["--frozen"] if frozen else [])
+        )
         assert reference.run(5) == metrics == frame["metrics"]
         snapshot = json.loads(cli_save.read_text())
         assert command("save")["snapshot"] == snapshot == reference.snapshot()
@@ -118,7 +139,7 @@ def test_interface_parity(name, tmp_path, monkeypatch, capsys):
         # Import the CLI file, make a habitat-specific intervention and export
         # the new state. The CLI must be able to continue that exact branch.
         command("load", snapshot=snapshot)
-        if expected_env == "seasonal":
+        if expected_env in ("seasonal", "veil"):
             command("season")
             reference.change_season()
         elif expected_env == "tidal":

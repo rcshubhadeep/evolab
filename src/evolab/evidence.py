@@ -109,9 +109,9 @@ def _cues(cfg: Settings):
     neutral[4:6] = (110 / 200, 0.5)
     yield "No food", neutral
     channels = [("Algae", 0)]
-    if cfg.environment != "pond":
+    if cfg.environment not in ("pond", "veil"):
         channels.append(("Spores", 6))
-    if cfg.poison_rate:
+    if cfg.poison_rate and cfg.environment != "veil":
         channels.append(("Poison", cfg.inputs - cfg.signs - (6 if cfg.memory else 3)))
     for food, offset in channels:
         for direction, readings in (
@@ -189,7 +189,9 @@ def report(world: World, swimmer_id: int | None = None) -> dict:
     cfg = state.settings
     values = world.food_values
     edible = (
-        values["algae"] if cfg.environment == "pond" else (values["algae"] + values["spores"]) / 2
+        values["algae"]
+        if cfg.environment in ("pond", "veil")
+        else (values["algae"] + values["spores"]) / 2
     )
     expected = (1 - cfg.poison_rate) * edible + cfg.poison_rate * values.get("poison", 0)
     return {

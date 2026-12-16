@@ -55,11 +55,25 @@ import { BrainStudio } from "./BrainStudio";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
+import { Angel } from "./Angel";
+import veil from "../../configs/veil.json";
+import veilLarge from "../../configs/veil-10x.json";
+import veilLowCost from "../../configs/veil-10x-low-cost.json";
+
+const bloom =
+  "A hidden bloom moves every 500 steps. Swimmers remember two meals and can signal freely.";
 const presets = [
-  ["Signals · Seasonal Lagoon", standard],
-  ["Seasonal Lagoon · Moderate", seasonal],
-  ["Night Reef · Lower costs", reef],
-  ["Open Pond · Original", {}],
+  ["Signals · Seasonal Lagoon", standard, "Three free signs and silence."],
+  ["Seasonal Lagoon · Moderate", seasonal, "Signals off."],
+  ["Night Reef · Lower costs", reef, "Signals off."],
+  ["Open Pond · Original", {}, "Signals off."],
+  ["Trial · Veil Basin · Meal memory", veil, bloom],
+  ["Trial · Veil Basin · 10× · 80 + 40", veilLarge, bloom],
+  [
+    "Trial · Veil Basin · 10× · Lower costs",
+    veilLowCost,
+    "24 founders with meal memory, 30 signs and two hidden layers of 80 and 40. Lower energy costs and one tenth the usual update rates.",
+  ],
 ] as const;
 
 function Controls({
@@ -88,9 +102,10 @@ function Controls({
       ))}
       <div className="meal-values">
         <Slider name="nutrition" frame={f} open={open} />
-        {f.settings.environment !== "pond" && (
-          <Slider name="spore_energy" frame={f} open={open} />
-        )}
+        {f.settings.environment !== "pond" &&
+          f.settings.environment !== "veil" && (
+            <Slider name="spore_energy" frame={f} open={open} />
+          )}
       </div>
       {f.settings.environment === "tidal" && (
         <Slider name="current_speed" frame={f} open={open} />
@@ -190,16 +205,35 @@ function Pond({
           "Could not initialize the pond renderer. Try a browser with WebGL enabled.",
       }),
     );
-    const escape = (e: KeyboardEvent) => {
+    const shortcuts = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
+      if (
+        e.repeat ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.isComposing ||
+        e.defaultPrevented
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if (key === "s" || key === "m") {
+        if (
+          e.target instanceof HTMLElement &&
+          (e.target.isContentEditable ||
+            e.target.closest("input:not([type=range]),textarea,select"))
+        )
+          return;
+        send("rescue", { angel: key === "s" ? "Solal" : "Malyavan" });
+      }
       if (e.key === "Escape") {
         setLarge(false);
         update({ placing: false });
       }
     };
-    window.addEventListener("keydown", escape);
+    window.addEventListener("keydown", shortcuts);
     return () => {
-      window.removeEventListener("keydown", escape);
+      window.removeEventListener("keydown", shortcuts);
       task.then((stop) => stop());
     };
   }, []);
@@ -212,6 +246,7 @@ function Pond({
       }
       ref={host}
     >
+      <Angel />
       <div className="world-tools">
         <button
           className="hud name"
@@ -228,7 +263,7 @@ function Pond({
           Presets &amp; conditions{count > 0 && " · " + count}
         </button>
       </div>
-      {(env === "seasonal" || phase > 0) && !placing && (
+      {(env === "seasonal" || env === "veil" || phase > 0) && !placing && (
         <div className="hud season">
           {phase > 0 && (
             <span>
@@ -236,7 +271,7 @@ function Pond({
               {remaining === 1 ? "step" : "steps"} left
             </span>
           )}
-          {env === "seasonal" && (
+          {(env === "seasonal" || env === "veil") && (
             <>
               Season {f.season} · {f.remaining}{" "}
               {f.remaining === 1 ? "step" : "steps"} left
@@ -244,7 +279,7 @@ function Pond({
                 onClick={() => send("season")}
                 title="Start the next season now"
               >
-                Swap values
+                {env === "veil" ? "Shift bloom" : "Swap values"}
               </button>
             </>
           )}
@@ -291,7 +326,7 @@ function Pond({
             <img src="/algae.svg" alt="" />
             Algae
           </button>
-          {env !== "pond" && (
+          {env !== "pond" && env !== "veil" && (
             <button
               aria-pressed={placing === "spores"}
               onClick={() => update({ placing: "spores" })}
@@ -300,7 +335,7 @@ function Pond({
               Spores
             </button>
           )}
-          {f.settings.poison_rate > 0 && (
+          {f.settings.poison_rate > 0 && env !== "veil" && (
             <button
               aria-pressed={placing === "poison"}
               onClick={() => update({ placing: "poison" })}
@@ -361,15 +396,17 @@ function Pond({
           </span>
         ))}
         <span>
+          {f.settings.frozen && <b>Frozen · </b>}
           <img src="/algae.svg" alt="" /> Algae +{f.food_values.algae}
+          {env === "veil" && f.settings.poison_rate > 0 ? " / −18" : ""}
         </span>
-        {env !== "pond" && (
+        {env !== "pond" && env !== "veil" && (
           <span>
             <img src="/spores.svg" alt="" />
             Spores +{f.food_values.spores}
           </span>
         )}
-        {f.settings.poison_rate > 0 && (
+        {f.settings.poison_rate > 0 && env !== "veil" && (
           <span>
             <img src="/poison.svg" alt="" />
             Poison {f.food_values.poison}
@@ -541,7 +578,8 @@ function Analytics({ frame: f }: { frame: Frame }) {
                 {m.meals} / {m.poison_meals}
               </b>
             </>
-          ) : f.settings.environment === "pond" ? (
+          ) : f.settings.environment === "pond" ||
+            f.settings.environment === "veil" ? (
             <>
               Meals<b>{m.meals}</b>
             </>
@@ -589,7 +627,11 @@ function HabitatSetupForm({
         if (preset >= 0) {
           send("reset", {
             fresh: true,
-            changes: { ...presets[preset][1], seed: Number(data.get("seed")) },
+            changes: {
+              ...presets[preset][1],
+              frozen: data.has("frozen"),
+              seed: Number(data.get("seed")),
+            },
           });
           close();
           return;
@@ -597,6 +639,7 @@ function HabitatSetupForm({
         send("reset", {
           changes: {
             ...conditions,
+            frozen: data.has("frozen"),
             signs:
               frame.settings.signs === 30
                 ? 30
@@ -634,8 +677,7 @@ function HabitatSetupForm({
       {preset >= 0 ? (
         <>
           <p>
-            Replaces the habitat, brains and population. The Signals preset
-            includes three signs and silence. Other presets have signals off.
+            Replaces the habitat, brains and population. {presets[preset][2]}
           </p>
           <label>
             Random seed
@@ -671,7 +713,19 @@ function HabitatSetupForm({
             hidden={tab !== "habitat"}
             onInvalidCapture={() => setTab("habitat")}
           >
-            <HabitatPicker frame={frame} env={env} onEnv={setEnv} />
+            <HabitatPicker
+              frame={frame}
+              env={env}
+              onEnv={(next) => {
+                setEnv(next);
+                if (next === "veil" && env !== next)
+                  changeConditions({
+                    ...conditions,
+                    memory: true,
+                    poison_rate: 0.2,
+                  });
+              }}
+            />
             <label>
               Random seed
               <input
@@ -703,10 +757,23 @@ function HabitatSetupForm({
                 Communication · 3 signs and silence, free
               </label>
             )}
-            <ConditionsForm settings={conditions} change={changeConditions} />
+            <ConditionsForm
+              key={env}
+              env={env}
+              settings={conditions}
+              change={changeConditions}
+            />
           </div>
         </>
       )}
+      <label title="Memory, energy costs, reproduction and mutation stay active.">
+        <input
+          type="checkbox"
+          name="frozen"
+          defaultChecked={frame.settings.frozen}
+        />{" "}
+        Freeze lifetime learning
+      </label>
       <div className="form-actions">
         <small>Replaces the current pond and history.</small>
         <button type="button" onClick={close}>

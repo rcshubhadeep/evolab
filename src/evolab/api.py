@@ -23,6 +23,7 @@ class Command(BaseModel):
         "step",
         "speed",
         "add",
+        "rescue",
         "select",
         "mute",
         "config",
@@ -35,6 +36,7 @@ class Command(BaseModel):
         "report",
         "compare_signals",
     ]
+    angel: Literal["Solal", "Malyavan"] = "Solal"
     steps: int = Field(default=100, ge=1, le=500)
     fresh: bool = False
     speed: Literal[1, 2, 5, 10] = 1
@@ -87,6 +89,23 @@ class Lab:
                 world.place(cmd.point, cmd.food_kind)
             case "season":
                 world.change_season()
+            case "rescue":
+                # An external gift, separate from meals and the learning loop.
+                target = min(state.swimmers, key=lambda s: s.energy, default=None)
+                newcomer = target is None
+                if target is None:
+                    target = world.add("instinct")
+                gain = min(50.0, 200.0 - target.energy)
+                target.energy += gain
+                self.selected = target.id
+                return self.frame() | {
+                    "rescue": {
+                        "angel": cmd.angel,
+                        "id": target.id,
+                        "gain": gain,
+                        "newcomer": newcomer,
+                    }
+                }
             case "add":
                 self.selected = world.add(cmd.kind).id
             case "select" | "mute":

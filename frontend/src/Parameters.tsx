@@ -28,7 +28,7 @@ function control(name: Key, frame: Frame) {
         ? "nutrition"
         : name;
   const label =
-    name === "nutrition" && env !== "pond"
+    name === "nutrition" && env !== "pond" && env !== "veil"
       ? "Algae energy"
       : parameters[name].label;
   return { key, label, value: frame.settings[key] };
@@ -36,13 +36,16 @@ function control(name: Key, frame: Frame) {
 
 export function inputCount(settings: Frame["settings"]) {
   const base =
-    settings.environment === "pond"
+    settings.environment === "pond" || settings.environment === "veil"
       ? 6
       : settings.environment === "archipelago"
         ? 12
         : 9;
   return (
-    base + 3 * (Number(settings.poison_rate > 0) + Number(settings.memory))
+    base +
+    3 *
+      (Number(settings.environment !== "veil" && settings.poison_rate > 0) +
+        Number(settings.memory))
   );
 }
 
@@ -182,7 +185,7 @@ export function ParameterGuide({
           {(Object.keys(parameters) as Key[])
             .filter(
               (k) =>
-                (k !== "spore_energy" || env !== "pond") &&
+                (k !== "spore_energy" || (env !== "pond" && env !== "veil")) &&
                 (k !== "current_speed" || env === "tidal"),
             )
             .map((k) => (

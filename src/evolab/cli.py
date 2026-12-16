@@ -91,11 +91,16 @@ def main():
 
     for command in (run, inspect_cmd):
         command.add_argument(
+            "--frozen", action="store_true", help="Disable lifetime updates in a new world"
+        )
+        command.add_argument(
             "--scale-10x",
             action="store_true",
             help="Reset with 10x layer widths, 30 signs and one swimmer per type",
         )
     args = parser.parse_args()
+    if getattr(args, "frozen", False) and args.load:
+        parser.error("A snapshot already specifies its learning condition")
     if getattr(args, "scale_10x", False) and args.load:
         parser.error("Use --scale-10x with a config, not a live snapshot")
     if args.mode != "explain" and args.device == "cuda" and not torch.cuda.is_available():
@@ -132,6 +137,8 @@ def main():
         else:
             settings = _load_settings(args.config, parser)
             try:
+                if args.frozen:
+                    settings = settings.merge({"frozen": True})
                 if args.scale_10x:
                     settings = settings.scaled()
                 world = World(settings, device=args.device)
@@ -201,6 +208,8 @@ def main():
     else:
         settings = _load_settings(args.config, parser)
         try:
+            if args.frozen:
+                settings = settings.merge({"frozen": True})
             if args.scale_10x:
                 settings = settings.scaled()
             if counts:

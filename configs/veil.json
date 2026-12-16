@@ -1,0 +1,10 @@
+{
+  "environment": "veil",
+  "memory": true,
+  "season_steps": 500,
+  "poison_rate": 0.2,
+  "regen": 5,
+  "learning": 0.1,
+  "thinking": 0.002,
+  "signs": 3
+}

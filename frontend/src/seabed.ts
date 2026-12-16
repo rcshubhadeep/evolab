@@ -25,6 +25,11 @@ const palettes: Record<Environment | "autumn", Palette> = {
     [62, 56, 67],
     [153, 100, 62],
   ],
+  veil: [
+    [9, 17, 32],
+    [30, 46, 71],
+    [81, 92, 127],
+  ],
   tidal: [
     [5, 20, 41],
     [20, 49, 85],

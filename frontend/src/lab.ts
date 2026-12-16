@@ -7,7 +7,8 @@ export type Point = [number, number];
 export type BuiltinKind = "hybrid" | "predictive" | "adaptive" | "instinct";
 export type HybridLearner = "adaptive" | "predictive";
 export type Kind = string;
-export type Environment = "pond" | "archipelago" | "seasonal" | "tidal";
+export type Environment =
+  "pond" | "archipelago" | "seasonal" | "tidal" | "veil";
 export type FoodKind = "algae" | "spores" | "poison";
 export type Activation = "tanh" | "relu";
 export type Plasticity = "output" | "all";
@@ -103,6 +104,7 @@ export type Conditions = {
 export type Rock = [number, number, number];
 
 export type Swimmer = {
+  memory: [number, number, number];
   sent?: number;
   heard?: number;
   id: number;
@@ -174,6 +176,7 @@ export type Metric = Record<string, number>;
 
 export type Settings = Conditions & {
   signs: number;
+  frozen: boolean;
   environment: Environment;
   instinct: InstinctConfig;
   adaptive: AdaptiveConfig;
@@ -208,6 +211,12 @@ export type Frame = {
   height: number;
   sight: number;
   night: boolean;
+  rescue?: {
+    angel: "Solal" | "Malyavan";
+    id: number;
+    gain: number;
+    newcomer: boolean;
+  };
   intervention?: "mute" | "place" | "step";
   food_headings: number[];
   capacity: number;
@@ -226,6 +235,7 @@ export type Frame = {
 
 type Store = {
   frame?: Frame;
+  visit?: NonNullable<Frame["rescue"]> & { start: number };
   report?: Report;
   trial?: Trial | "pending";
   comparison?: { outputs: number[]; label: string };
@@ -337,7 +347,12 @@ export function connect() {
             : "One step later";
       comparison = { outputs: old.brain.outputs, label };
     }
-    update({ frame, history, comparison });
+    const visit = frame.rescue
+      ? { ...frame.rescue, start: performance.now() }
+      : old?.revision === frame.revision
+        ? prev.visit
+        : undefined;
+    update({ frame, history, comparison, visit });
   };
 }
 

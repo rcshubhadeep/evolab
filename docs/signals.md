@@ -1,5 +1,11 @@
 # Signal experiments
 
+The [96-run comparison](signal-trials/README.md) includes an interactive
+report, matched controls and the headless commands to reproduce the trials.
+The [Veil Basin experiments](veil-trials/README.md) add hidden toxicity and
+frozen learning. The [memory follow-up](memory-trials/README.md) tests
+which populations survive when meal history is hidden from the policy.
+
 The browser opens [Signals in Seasonal Lagoon](../configs/signals.json).
 It starts six swimmers of each built-in type with regrowth 5, thinking
 0.002 and learning upkeep 0.1. To switch worlds, use **Presets & conditions**.

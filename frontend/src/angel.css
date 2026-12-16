@@ -1,0 +1,191 @@
+.angel-visit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  --ax: clamp(85px, var(--gift-x, 50%), calc(100% - 85px));
+  --ay: clamp(92px, calc(var(--gift-y, 50%) - 165px), calc(100% - 110px));
+  --entry: -60vw;
+  color: #ffb339;
+  text-align: center;
+  animation: angel-fade 3.5s both;
+}
+.angel-visit.moon {
+  color: #ac8bff;
+  --entry: 60vw;
+}
+.angel-flight,
+.angel-gift,
+.angel-burst,
+.angel-caption {
+  position: absolute;
+  left: var(--gift-x, 50%);
+  top: var(--gift-y, 50%);
+  translate: -50% -50%;
+}
+.angel-flight {
+  left: var(--ax);
+  top: var(--ay);
+  animation: angel-flight 3.5s both;
+}
+.angel-bob {
+  animation: angel-hover 1.2s ease-in-out infinite alternate;
+}
+.angel-bob svg {
+  display: block;
+  filter: drop-shadow(0 0 14px currentColor);
+}
+.angel-bob strong,
+.angel-caption {
+  display: inline-block;
+  background: #152140;
+  border: 2px solid currentColor;
+  border-radius: 22px;
+  padding: 4px 13px;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px #07132d60;
+}
+.angel-bob strong {
+  margin-top: -5px;
+  vertical-align: top;
+}
+.feathers {
+  transform-origin: 18px 23px;
+  animation: flap 0.36s ease-in-out infinite alternate;
+}
+.angel-eyes {
+  animation: blink 2s infinite;
+}
+.angel-gift {
+  font-size: 38px;
+  color: #ff5e8b;
+  text-shadow:
+    0 0 3px white,
+    0 0 18px currentColor;
+  animation: angel-drop 0.64s 0.78s both;
+}
+.moon .angel-gift {
+  color: #ffeb7b;
+}
+.angel-burst i {
+  position: absolute;
+  left: -10px;
+  top: -12px;
+  width: 20px;
+  font: 22px/24px sans-serif;
+  text-shadow: 0 0 9px currentColor;
+  animation: angel-spark 1.15s 1.36s both;
+}
+.angel-burst i:nth-child(even) {
+  color: #fff4ae;
+}
+.angel-caption {
+  color: white;
+  left: clamp(78px, var(--gift-x, 50%), calc(100% - 78px));
+  top: clamp(28px, calc(var(--gift-y, 50%) + 45px), calc(100% - 36px));
+  animation: angel-pop 0.42s 1.38s both;
+}
+@keyframes angel-flight {
+  0% {
+    transform: translate(var(--entry), -35vh) scale(0.3) rotate(-22deg);
+  }
+  19% {
+    transform: translateY(10px) rotate(6deg);
+  }
+  26%,
+  78% {
+    transform: none;
+  }
+  85% {
+    transform: translateY(8px) rotate(-7deg);
+  }
+  100% {
+    transform: translate(0, -110vh) scale(0.5);
+  }
+}
+@keyframes angel-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  9%,
+  86% {
+    opacity: 1;
+  }
+}
+@keyframes angel-hover {
+  to {
+    transform: translateY(-9px);
+  }
+}
+@keyframes flap {
+  from {
+    transform: rotate(-14deg);
+  }
+  to {
+    transform: rotate(18deg);
+  }
+}
+@keyframes blink {
+  0%,
+  44%,
+  52%,
+  100% {
+    transform: none;
+  }
+  48% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes angel-drop {
+  0% {
+    left: var(--ax);
+    top: calc(var(--ay) + 17px);
+    opacity: 0;
+    scale: 0.3;
+  }
+  25%,
+  90% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+@keyframes angel-spark {
+  from {
+    transform: rotate(var(--turn)) scale(0);
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  to {
+    transform: rotate(var(--turn)) translateY(var(--reach)) scale(1.3);
+    opacity: 0;
+  }
+}
+@keyframes angel-pop {
+  0% {
+    scale: 0;
+  }
+  70% {
+    scale: 1.15;
+  }
+  100% {
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .angel-visit * {
+    animation: none;
+  }
+  .angel-gift,
+  .angel-burst {
+    display: none;
+  }
+}
