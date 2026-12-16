@@ -1,4 +1,4 @@
-"""Every shipped habitat must replay identically through all three interfaces."""
+"""Every shipped preset must replay identically through Python, CLI and WebSocket API."""
 
 import json
 import sys
@@ -9,35 +9,39 @@ import pytest
 from fastapi.testclient import TestClient
 
 from evolab.api import create_app
+from evolab.brains import AdaptiveConfig, InstinctConfig, PredictiveConfig
 from evolab.cli import main
 from evolab.habitats import Environment
-from evolab.world import CONDITIONS, PARAMETERS, Settings, World
+from evolab.world import BRAIN_GUIDES, CONDITIONS, PARAMETERS, Settings, World
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 
 
 def test_explain_matches_config_and_python(tmp_path, monkeypatch, capsys):
     preset = tmp_path / "example.json"
-    preset.write_text('{"learning": 0, "mutation": 0.25}')
-    settings = Settings.model_validate_json(preset.read_bytes())
-    for args in ([], ["learning"]):
+    preset.write_text('{"learning": 0, "mutation": 0.25, "predictive": {"discount": 0.91}}')
+    settings = Settings().merge(json.loads(preset.read_text()))
+    for args in ([], ["learning"], ["predictive.discount"], ["predictive"]):
         monkeypatch.setattr(sys, "argv", ["evolab", "explain", *args, "--config", str(preset)])
         main()
         assert capsys.readouterr().out.strip() == settings.explain(*args)
     assert "learning = 0 " in settings.explain("learning")
     assert "mutation = 0.25 " in settings.explain()
+    assert "predictive.discount = 0.91 " in settings.explain("predictive.discount")
     with pytest.raises(ValueError, match="Unknown parameter"):
         settings.explain("typo")
 
 
-def test_every_live_setting_has_guidance():
+def test_every_setting_has_guidance():
     reset_only = {
         "environment",
         "rock_count",
         "season_steps",
         "seed",
-        "initial_adaptive",
-        "initial_instinct",
+        "instinct",
+        "adaptive",
+        "predictive",
+        "custom",
     }
     assert (PARAMETERS | CONDITIONS).keys() == Settings.model_fields.keys() - reset_only
     for name, guide in (PARAMETERS | CONDITIONS).items():
@@ -45,13 +49,23 @@ def test_every_live_setting_has_guidance():
         assert all(
             guide[field] and guide[field] in text for field in ("label", "effect", "selection")
         )
+    all_brain_fields = (
+        set(InstinctConfig.model_fields)
+        | set(AdaptiveConfig.model_fields)
+        | set(PredictiveConfig.model_fields)
+    )
+    assert BRAIN_GUIDES.keys() == all_brain_fields
+    for key in Settings.explain_keys():
+        assert Settings().explain(key)
 
 
-@pytest.mark.parametrize("name", [*get_args(Environment), "conditions"])
+@pytest.mark.parametrize("name", [*get_args(Environment), "conditions", "predictive"])
 def test_interface_parity(name, tmp_path, monkeypatch, capsys):
     config = CONFIGS / f"{name}.json"
-    settings = Settings.model_validate_json(config.read_text())
-    assert settings.environment == ("pond" if name == "conditions" else name)
+    raw = json.loads(config.read_text())
+    settings = Settings().merge(raw)
+    expected_env = {"conditions": "pond", "predictive": "seasonal"}.get(name, name)
+    assert settings.environment == expected_env
     reference = World(settings)
     cli_save = tmp_path / "cli.json"
     api_save = tmp_path / "api.json"
@@ -72,7 +86,7 @@ def test_interface_parity(name, tmp_path, monkeypatch, capsys):
             assert "error" not in reply, reply
             return reply
 
-        frame = command("reset", changes=json.loads(config.read_text()))
+        frame = command("reset", changes=raw)
         assert frame["settings"] == settings.model_dump()
         assert frame["tick"] == 0 and frame["paused"]
         assert len(frame["food_types"]) == len(frame["food"]) == settings.food
@@ -85,13 +99,25 @@ def test_interface_parity(name, tmp_path, monkeypatch, capsys):
         snapshot = json.loads(cli_save.read_text())
         assert command("save")["snapshot"] == snapshot == reference.snapshot()
 
+        # Verify CLI inspect matches Python equations and WebSocket frame equations.
+        selected_id = frame["selected"]
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["evolab", "inspect", "--load", str(cli_save), "--id", str(selected_id), "--json"],
+        )
+        main()
+        inspected = json.loads(capsys.readouterr().out)
+        ref_swimmer = next(s for s in reference.state.swimmers if s.id == selected_id)
+        assert inspected["equations"] == frame["equations"] == reference.equations(ref_swimmer)
+
         # Import the CLI file, make a habitat-specific intervention and export
         # the new state. The CLI must be able to continue that exact branch.
         command("load", snapshot=snapshot)
-        if name == "seasonal":
+        if expected_env == "seasonal":
             command("season")
             reference.change_season()
-        elif name == "tidal":
+        elif expected_env == "tidal":
             command("config", changes={"current_speed": 2})
             reference.configure({"current_speed": 2})
         else:

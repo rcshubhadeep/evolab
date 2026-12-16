@@ -1,7 +1,7 @@
 {
   "poison_rate": {
     "label": "Poisonous food",
-    "effect": "Fraction of new food that is toxic. Each toxic meal costs 18 energy and gives Adaptive swimmers a negative reward.",
+    "effect": "Fraction of new food that is toxic. Each toxic meal costs 18 energy, reversing Adaptive updates and giving Predictive swimmers a sharp negative reward.",
     "selection": "Swimmers that learn or inherit a tendency to skip toxic meals may leave more offspring."
   },
   "phase_steps": {
@@ -16,7 +16,7 @@
   },
   "memory": {
     "label": "Short-term memory",
-    "effect": "Both types get three fading traces of recent food signals. Each step retains 90% of the previous trace.",
+    "effect": "All swimmer types get three fading traces of recent food signals. Each step retains 90% of the previous trace.",
     "selection": "Swimmers may evolve to use changes in signals to track food. Newborns start with empty traces."
   },
   "evolve_sensors": {

@@ -1,0 +1,47 @@
+{
+  "count": {
+    "label": "Starting count",
+    "effect": "Number of founder swimmers of this type placed at reset. Total founders across all types cannot exceed 96.",
+    "selection": "Types that share the same hidden layer shape and activation start with matched initial policy weights for fair comparison."
+  },
+  "hidden": {
+    "label": "Hidden layers",
+    "effect": "Up to three hidden layer widths (1 to 64 units each). An empty list connects sensors directly to the three outputs.",
+    "selection": "More units can represent richer rules, but every enabled hidden unit costs thinking energy each step and adds weights that cost upkeep when plastic."
+  },
+  "activation": {
+    "label": "Activation",
+    "effect": "Nonlinearity applied to every hidden layer: bounded tanh (-1 to 1) or unbounded ReLU (0 and above).",
+    "selection": "tanh keeps hidden signals bounded across deep stacks; ReLU can be sparser and sharper on directional signals."
+  },
+  "plastic": {
+    "label": "Plastic layers",
+    "effect": "Which layers update during a swimmer's life: output (motor and value heads only) or all (every layer in the network).",
+    "selection": "Updating all layers lets a swimmer reshape sensory features during life, at the cost of higher plasticity upkeep per step."
+  },
+  "rate": {
+    "label": "Adaptive learning rate",
+    "effect": "Step size multiplying the eligibility trace and scaled meal gain when an Adaptive swimmer eats.",
+    "selection": "Larger rates shift behavior quickly after a single meal, while smaller rates average across more meals and resist noisy updates."
+  },
+  "actor_rate": {
+    "label": "Actor learning rate",
+    "effect": "Step size for Predictive policy weight updates driven by the temporal-difference surprise at every step.",
+    "selection": "Too high destabilizes steering from noisy rewards; too low slows within-lifetime adaptation to seasonal or toxic changes."
+  },
+  "critic_rate": {
+    "label": "Critic learning rate",
+    "effect": "Step size for Predictive value head (and shared hidden layers when plastic is all) tracking future discounted energy.",
+    "selection": "Faster critic learning sharpens value predictions early in life so actor updates use a cleaner baseline."
+  },
+  "discount": {
+    "label": "Discount factor",
+    "effect": "How strongly Predictive swimmers value future energy relative to immediate energy (gamma, 0 to 0.999).",
+    "selection": "Near zero favors immediate reward; closer to one credits actions that lead toward food several steps later."
+  },
+  "trace_decay": {
+    "label": "Trace decay",
+    "effect": "Eligibility trace decay per step (lambda, 0 to 0.999) controlling how far back credit reaches for recent actions.",
+    "selection": "Higher decay links meals or energy changes to earlier turns; lower decay restricts updates to the immediately preceding step."
+  }
+}

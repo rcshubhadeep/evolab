@@ -11,13 +11,13 @@
   },
   "nutrition": {
     "label": "Food energy",
-    "effect": "Energy per algae meal before the 200 energy cap and any learning cost. In even seasons of Seasonal Lagoon this value applies to spores instead. A larger meal also reinforces recent Adaptive actions more strongly.",
+    "effect": "Energy per algae meal before the 200 energy cap. In even seasons of Seasonal Lagoon this value applies to spores instead. Larger meals also produce stronger Adaptive updates and Predictive rewards.",
     "selection": "Richer meals can let swimmers reproduce after fewer catches. When foods differ in value, swimmers that reach the richer food more often may leave more offspring."
   },
   "spore_energy": {
     "label": "Spore energy",
-    "effect": "Energy per spore meal before the 200 energy cap and any learning cost. In even seasons of Seasonal Lagoon this value applies to algae instead. Open Pond has no spores.",
-    "selection": "When spores pay less than the learning cost, Adaptive swimmers lose energy on each spore meal. Equal food values remove the energy advantage of finding one type over the other."
+    "effect": "Energy per spore meal before the 200 energy cap. In even seasons of Seasonal Lagoon this value applies to algae instead. Open Pond has no spores.",
+    "selection": "When foods differ strongly in value, swimmers that distinguish and prioritize the richer type leave more offspring."
   },
   "current_speed": {
     "label": "Current",
@@ -26,7 +26,7 @@
   },
   "living": {
     "label": "Living",
-    "effect": "Energy every swimmer spends each step regardless of speed, brain activity or meals.",
+    "effect": "Energy every swimmer spends each step regardless of speed, brain size or meals.",
     "selection": "Higher upkeep shortens the time a swimmer can go without food. Swimmers that feed reliably may reproduce more often. Lower upkeep allows longer gaps between meals."
   },
   "movement": {
@@ -36,17 +36,17 @@
   },
   "thinking": {
     "label": "Thinking",
-    "effect": "Energy per enabled hidden neuron each step. All eight cost energy even when their output is zero. Muting a neuron removes its cost and can change how a swimmer acts.",
-    "selection": "Higher costs increase the need for food equally for both types with all neurons enabled. Brain size is fixed and offspring start unmuted, so smaller brains cannot evolve here."
+    "effect": "Energy per enabled hidden neuron each step across all hidden layers, even when activation is zero. Muting a neuron removes its cost and changes how a swimmer acts.",
+    "selection": "Larger hidden networks pay proportionally more every step. Architectures are fixed per type at reset and offspring start unmuted."
   },
   "learning": {
-    "label": "Learning",
-    "effect": "Energy an Adaptive swimmer pays after each meal to update its motor weights. At zero it still learns for free. This setting leaves the update strength unchanged. Instinct swimmers never pay.",
-    "selection": "Higher costs can favor Instinct swimmers unless learning helps Adaptive swimmers earn enough extra food. Offspring inherit their parent's starting weights with mutation. Learned changes stay with the parent."
+    "label": "Learning upkeep",
+    "effect": "Per-step upkeep for plasticity: learning * plastic_weights / 1000 energy each step. Instinct swimmers have zero plastic weights and pay nothing. Zero makes learning free without changing update strength.",
+    "selection": "Higher upkeep penalizes larger plastic networks and all-layer learners unless within-lifetime learning earns enough extra energy to repay the ongoing cost."
   },
   "mutation": {
     "label": "Mutation",
-    "effect": "Standard deviation of independent Gaussian noise added to each inherited weight and bias at birth. Zero copies the parent's starting network exactly. Existing swimmers are unaffected.",
+    "effect": "Standard deviation of independent Gaussian noise added to each inherited birth weight and bias at birth. Zero copies the parent's starting network exactly. Existing swimmers are unaffected.",
     "selection": "Larger changes produce more varied offspring and can disrupt successful behavior. Smaller changes preserve it more closely. Survival and reproduction determine which variants spread."
   }
 }

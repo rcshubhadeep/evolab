@@ -1,5 +1,7 @@
 """One independent laboratory per connection."""
 
+from __future__ import annotations
+
 import asyncio
 from pathlib import Path
 from typing import Literal
@@ -8,9 +10,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .brains import HIDDEN, Kind
-from .habitats import HEIGHT, SIGHT, WIDTH, FoodKind, clear
-from .world import CAP, Point, Settings, World
+from .brains import CustomBrain
+from .habitats import CAP, HEIGHT, SIGHT, WIDTH, FoodKind, clear
+from .world import Point, World
 
 
 class Command(BaseModel):
@@ -31,22 +33,32 @@ class Command(BaseModel):
         "load",
     ]
     speed: Literal[1, 2, 5, 10] = 1
-    kind: Kind = "adaptive"
+    kind: str = "predictive"
     id: int = 1
-    index: int = Field(default=0, ge=0, lt=HIDDEN)
+    layer: int = Field(default=0, ge=0, lt=3)
+    index: int = Field(default=0, ge=0, lt=64)
     changes: dict = Field(default_factory=dict)
     point: Point = (WIDTH / 2, HEIGHT / 2)
     food_kind: FoodKind = "algae"
     snapshot: dict = Field(default_factory=dict)
-    start: Literal["mixed", "solo", "empty"] | None = None
+
+
+def _default_selected(world: World) -> int | None:
+    swimmers = world.state.swimmers
+    for preferred in ("predictive", "adaptive"):
+        match = next((s.id for s in swimmers if s.kind == preferred), None)
+        if match is not None:
+            return match
+    return swimmers[0].id if swimmers else None
 
 
 class Lab:
-    def __init__(self, device="cpu"):
-        self.world = World(device=device)
+    def __init__(self, device: str = "cpu", brains: dict[str, type[CustomBrain]] | None = None):
+        self.brains = brains
+        self.world = World(device=device, brains=brains)
         self.speed = 1
         self.paused = False
-        self.selected = 2
+        self.selected = _default_selected(self.world)
         self.revision = 0
 
     def command(self, cmd: Command):
@@ -77,28 +89,19 @@ class Lab:
                 if swimmer:
                     self.selected = swimmer.id
                     if cmd.op == "mute":
-                        mask = swimmer.brain.muted
-                        mask[cmd.index] = not mask[cmd.index]
+                        world.mute(swimmer, cmd.layer, cmd.index)
             case "reset" | "load":
                 if cmd.op == "reset":
-                    values = state.settings.model_dump() | cmd.changes
-                    # Retain support for the original preset commands.
-                    if cmd.start == "mixed":
-                        values.pop("initial_adaptive")
-                        values.pop("initial_instinct")
-                    elif cmd.start in ("solo", "empty"):
-                        values.update(initial_adaptive=0, initial_instinct=0)
-                        if cmd.start == "solo":
-                            values[f"initial_{cmd.kind}"] = 1
-                    self.world = World(Settings.model_validate(values), device=world.device)
+                    settings = state.settings.merge(cmd.changes)
+                    self.world = World(settings, device=world.device, brains=self.brains)
                 else:
-                    self.world = World.restore(cmd.snapshot, world.device)
+                    self.world = World.restore(cmd.snapshot, world.device, brains=self.brains)
                     self.paused = True
                 self.revision += 1
                 self.selected = (
-                    next((s.id for s in self.world.state.swimmers if s.kind == "adaptive"), 1)
+                    _default_selected(self.world)
                     if cmd.op == "reset"
-                    else 1
+                    else (self.world.state.swimmers[0].id if self.world.state.swimmers else None)
                 )
             case "save":
                 return {"snapshot": world.snapshot()}
@@ -121,6 +124,7 @@ class Lab:
             "night": self.world.night,
             "capacity": CAP,
             "settings": state.settings.model_dump(),
+            "registered_brains": sorted(self.world.brains),
             "metrics": self.world.metrics(),
             "food": [f.pos for f in state.food],
             "food_types": [f.kind for f in state.food],
@@ -132,16 +136,17 @@ class Lab:
             "swimmers": [s.model_dump(exclude={"brain"}) for s in swimmers],
             "selected": self.selected,
             "brain": self.world.inspect(chosen) if chosen else None,
+            "equations": self.world.equations(chosen) if chosen else None,
         }
 
 
-def create_app(device="cpu"):
+def create_app(device: str = "cpu", brains: dict[str, type[CustomBrain]] | None = None):
     app = FastAPI()
 
     @app.websocket("/ws")
     async def stream(ws: WebSocket):
         await ws.accept()
-        lab = Lab(device)
+        lab = Lab(device, brains=brains)
         clock = asyncio.get_running_loop().time
         deadline = clock() + 0.05
         try:
@@ -167,10 +172,11 @@ def create_app(device="cpu"):
                             continue
                         if was_paused and not lab.paused:
                             deadline = clock() + 0.05
-                    except ValueError:
+                    except (TypeError, ValueError) as exc:
                         await ws.send_json(
                             {
-                                "error": "Invalid command or snapshot. Check the values and try again."
+                                "error": str(exc)
+                                or "Invalid command or snapshot. Check the values and try again."
                             }
                         )
                         continue

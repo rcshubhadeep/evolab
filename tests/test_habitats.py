@@ -11,7 +11,13 @@ from evolab.world import Settings, World
 
 def make_world(env, **changes):
     settings = Settings(
-        environment=env, food=1, regen=0, initial_adaptive=0, initial_instinct=1, **changes
+        environment=env,
+        food=1,
+        regen=0,
+        instinct={"count": 1},
+        adaptive={"count": 0},
+        predictive={"count": 0},
+        **changes,
     )
     return World(settings)
 
@@ -25,14 +31,6 @@ def test_habitat_is_replayable(env, inputs):
     assert world.run(30) == branch.run(30)
     assert world.snapshot() == branch.snapshot()
     assert {item.kind for item in world.state.food} == {"algae", "spores"}
-
-
-def test_original_pond_snapshot():
-    world = World()
-    data = world.snapshot()
-    data["food"] = [f["pos"] for f in data["food"]]
-    data["settings"].pop("environment")
-    assert World.restore(data).run(10) == world.run(10)
 
 
 def test_reef_placement_and_collision():
@@ -73,7 +71,7 @@ def test_reef_occludes_food_and_separates_senses():
 def test_season_values_hidden_from_sensors_and_used_for_meals():
     world = make_world("seasonal", season_steps=20)
     s = world.state.swimmers[0]
-    s.brain.motor[-1][2] = 10
+    s.brain.layers[-1][-1, 2] = 10.0
     world.place(s.pos, "spores")
     before = world.observe()
     assert world.food_values["spores"] == 12
@@ -92,7 +90,7 @@ def test_current_wraps_and_carries_food_and_swimmers():
     s = world.state.swimmers[0]
     s.heading = 0
     s.pos = (WIDTH - 10, 300)
-    s.brain.motor[-1][2] = -10
+    s.brain.layers[-1][-1, 2] = -10.0
     world.place((WIDTH - 1, 300))
     world.step()
     assert world.state.food[0].pos == pytest.approx((1, 300))

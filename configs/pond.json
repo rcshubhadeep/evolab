@@ -1,14 +1,15 @@
 {
-    "environment": "pond",
-    "seed": 42,
-    "initial_adaptive": 9,
-    "initial_instinct": 9,
-    "food": 115,
-    "regen": 3,
-    "nutrition": 26,
-    "living": 0.06,
-    "movement": 0.025,
-    "thinking": 0.004,
-    "learning": 1,
-    "mutation": 0.06
+  "environment": "pond",
+  "seed": 42,
+  "instinct": { "count": 6, "hidden": [8], "activation": "tanh" },
+  "adaptive": { "count": 6, "hidden": [8], "activation": "tanh", "plastic": "output" },
+  "predictive": { "count": 6, "hidden": [8], "activation": "tanh", "plastic": "all" },
+  "food": 115,
+  "regen": 3,
+  "nutrition": 26,
+  "living": 0.06,
+  "movement": 0.025,
+  "thinking": 0.004,
+  "learning": 0.2,
+  "mutation": 0.06
 }

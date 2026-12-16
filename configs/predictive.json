@@ -1,0 +1,21 @@
+{
+  "environment": "seasonal",
+  "seed": 42,
+  "season_steps": 400,
+  "nutrition": 30,
+  "spore_energy": 12,
+  "instinct": { "count": 0 },
+  "adaptive": { "count": 0 },
+  "predictive": {
+    "count": 12,
+    "hidden": [16, 16],
+    "activation": "relu",
+    "plastic": "all",
+    "actor_rate": 0.0001,
+    "critic_rate": 0.001,
+    "discount": 0.97,
+    "trace_decay": 0.9
+  },
+  "thinking": 0.001,
+  "learning": 0.05
+}

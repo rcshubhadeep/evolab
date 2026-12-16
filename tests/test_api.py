@@ -5,7 +5,9 @@ from evolab.api import create_app
 
 def test_lab_controls():
     with TestClient(create_app()).websocket_connect("/ws") as ws:
-        assert ws.receive_json()["tick"] == 0
+        initial = ws.receive_json()
+        assert initial["tick"] == 0
+        assert initial["equations"]["summary"]["kind"] == "predictive"
         ws.send_json({"op": "pause"})
         paused = ws.receive_json()
         while not paused["paused"]:
@@ -15,10 +17,19 @@ def test_lab_controls():
             ws.send_json({"op": op, **kwargs})
             return ws.receive_json()
 
-        first = command("reset", start="solo")
+        first = command(
+            "reset",
+            changes={
+                "instinct": {"count": 0},
+                "adaptive": {"count": 0},
+                "predictive": {"count": 1, "hidden": [6, 4]},
+            },
+        )
         assert len(first["swimmers"]) == 1 and first["paused"]
-        muted = command("mute", id=1, index=0)
-        assert muted["brain"]["hidden"][0] == 0 and muted["intervention"] == "mute"
+        assert len(first["brain"]["layers"]) == 2
+        muted = command("mute", id=1, layer=1, index=2)
+        assert muted["brain"]["layers"][1][2] == 0 and muted["intervention"] == "mute"
+        assert "error" in command("mute", id=1, layer=2, index=0)
         assert command("config", changes={"food": 1})["settings"]["food"] == 1
         placed = command("place", point=[100, 100])
         assert placed["food"] == [[100, 100]] and placed["intervention"] == "place"
@@ -29,20 +40,33 @@ def test_lab_controls():
         assert stepped["tick"] == 1 and stepped["intervention"] == "step"
         assert command("load", snapshot=saved)["tick"] == 0
         assert "error" in command("config", changes={"food": -1})
-        assert "error" in command("load", snapshot={"version": 3})
+        assert "error" in command("load", snapshot={"version": 1})
         assert command("save")["snapshot"] == saved
-        counts = {"initial_adaptive": 3, "initial_instinct": 7}
+
+        counts = {
+            "instinct": {"count": 2},
+            "adaptive": {"count": 3},
+            "predictive": {"count": 4},
+        }
         mixed = command("reset", changes=counts)
         assert mixed["tick"] == 0 and mixed["paused"]
+        assert mixed["metrics"]["instinct"] == 2
         assert mixed["metrics"]["adaptive"] == 3
-        assert mixed["metrics"]["instinct"] == 7
-        assert command("add")["metrics"]["adaptive"] == 4
-        assert "error" in command("config", changes={"initial_adaptive": 1})
-        assert "error" in command("reset", changes={"initial_instinct": 96})
-        assert command("save")["snapshot"]["settings"]["initial_adaptive"] == 3
+        assert mixed["metrics"]["predictive"] == 4
+        assert command("add", kind="predictive")["metrics"]["predictive"] == 5
+        assert "error" in command("config", changes={"adaptive": {"count": 1}})
+        assert "error" in command("reset", changes={"instinct": {"count": 96}})
+        assert command("save")["snapshot"]["settings"]["adaptive"]["count"] == 3
         assert command("reset")["metrics"] == mixed["metrics"]
-        empty = command("reset", changes={"initial_adaptive": 0, "initial_instinct": 0})
-        assert empty["selected"] is None and not empty["swimmers"]
+        empty = command(
+            "reset",
+            changes={
+                "instinct": {"count": 0},
+                "adaptive": {"count": 0},
+                "predictive": {"count": 0},
+            },
+        )
+        assert empty["selected"] is None and empty["equations"] is None and not empty["swimmers"]
 
 
 def test_accelerated_playback_can_pause():

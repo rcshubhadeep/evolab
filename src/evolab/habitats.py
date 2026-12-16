@@ -9,6 +9,7 @@ Environment = Literal["pond", "archipelago", "seasonal", "tidal"]
 FoodKind = Literal["algae", "spores", "poison"]
 WIDTH, HEIGHT = 840, 600
 SIGHT, RADIUS = 125, 11
+CAP = 96
 
 # Circular banks leave channels wider than one swimmer, even with the densest layout.
 ROCKS = (
