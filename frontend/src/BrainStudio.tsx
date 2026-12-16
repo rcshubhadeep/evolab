@@ -252,7 +252,7 @@ function ArchitectureDiagram({
     const W = 540;
     const H = 176;
     const colX = (i: number, total: number) =>
-      54 + (i * (W - 146)) / Math.max(1, total - 1);
+      54 + (i * (W - 204)) / Math.max(1, total - 1);
     const barH = (units: number) =>
       Math.max(18, Math.min(48, 14 + Math.log2(units + 1) * 5.2));
     const lrnColor =
@@ -260,7 +260,7 @@ function ArchitectureDiagram({
         ? kindColor("predictive").ui
         : kindColor("adaptive").ui;
     const instColor = kindColor("instinct").ui;
-    const combX = W - 62;
+    const combX = W - 56;
 
     const renderTrack = (
       dims: number[],
@@ -310,9 +310,9 @@ function ArchitectureDiagram({
             );
           })}
           <line
-            x1={xs.at(-1)! + 20}
+            x1={xs.at(-1)! + 26}
             y1={cy}
-            x2={combX - 24}
+            x2={combX - 28}
             y2={H / 2}
             stroke={color}
             strokeWidth={1.8}
@@ -343,9 +343,9 @@ function ArchitectureDiagram({
           })}
           <g transform={`translate(${xs.at(-1)!} ${cy})`}>
             <rect
-              x={-20}
+              x={-26}
               y={-14}
-              width={40}
+              width={52}
               height={28}
               rx={4}
               fill={color}
@@ -701,6 +701,7 @@ export function BrainStudio({
           </button>
           <input
             hidden
+            style={{ display: "none" }}
             ref={fileRef}
             type="file"
             accept=".json"

@@ -2,19 +2,19 @@
 
 **If thinking and learning cost energy, how much intelligence will evolution pay for?**
 
-In four aquatic habitats, three built-in kinds of neural swimmers — plus any custom
-network and learning algorithm you write in Python — compete for food. All types
-pass mutated birth weights to offspring; learners also pay ongoing energy upkeep
-to update their weights during life. Pause the pond, mute any hidden neuron,
-place food, or inspect the exact equations governing the selected creature.
+EvoLab is an interactive artificial-life simulator where four kinds of neural
+swimmers — plus any network and learning algorithm you write in Python — compete
+for food across four aquatic habitats. Every step of inference, PyTorch autograd
+backpropagation, physics, and deterministic RNG runs in Python; the web app is a
+live WebSocket viewer and controller.
 
-- [Run all habitats from the CLI, WebSocket API and Python](docs/worlds.md)
-- [How energy, plasticity upkeep and inheritance work](docs/parameters.md)
+[Quick start](#quick-start) · [Swimmer types](#the-four-swimmer-types) · [Brain Designer](#brain-designer) · [Governing equations](#live-inspection-and-governing-equations) · [Custom Python brains](#write-your-own-network-and-learning-algorithm) · [Habitats & CLI](docs/worlds.md) · [Energy & inheritance](docs/parameters.md)
 
-## Run locally
+![EvoLab running in Archipelago with Hybrid, Predictive, Adaptive and Instinct swimmers](docs/assets/overview.png)
 
-Use [uv](https://docs.astral.sh/uv/) with Python 3.12+ and Node.js 22.12+ with npm.
-From the repository root:
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/) (Python 3.12+) and Node.js 22.12+.
 
 ```sh
 uv sync --locked
@@ -24,78 +24,70 @@ uv run evolab serve
 ```
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Each browser tab owns an
-independent simulation. **Download a snapshot before refreshing or closing the
-tab** to keep a run.
+independent world — click **Snapshot** to save before refreshing or closing.
 
-For live frontend development with hot reload, run the backend in one terminal
-and Vite in another:
-
-```sh
-# Terminal 1
-uv run evolab serve
-
-# Terminal 2
-npm run dev --prefix frontend
-```
-
-Vite proxies `/ws` to port 8000.
+For frontend hot reload, run `uv run evolab serve` in one terminal and
+`npm run dev --prefix frontend` in another (Vite proxies `/ws` to port 8000).
 
 ## The four swimmer types
 
-All four built-in types share the same body, sensors and action outputs (turn,
-thrust and eat). They differ in whether and how their brain weights change during
-a single lifetime:
+All four types share the same body, directional sensors, and three continuous
+actions (`turn`, `thrust`, `eat`). They differ in how — or whether — their
+weights change during a lifetime:
 
-| Type | Color | How it learns during life | Plasticity upkeep |
+| Type | Color | Lifetime learning | Plasticity upkeep |
 | --- | --- | --- | --- |
-| **Instinct** | Amber | **No lifetime learning.** Weights stay fixed from birth to death. Behavior only improves across generations via random mutation and selection. | None (0 plastic weights) |
-| **Adaptive** | Teal | **Meal-triggered REINFORCE.** Keeps a fading eligibility trace of recent policy gradients and updates plastic weights only when it eats (positively for food, negatively for poison), then resets the trace. | `learning × plastic_weights / 1000` per step |
-| **Predictive** | Violet | **Online TD($\lambda$) actor-critic.** Adds a value head $V(s)$ that predicts future discounted energy. On every step it computes the net energy change $r$ and temporal-difference surprise $\delta = r + \gamma V(s') - V(s)$, updating both policy and value weights via eligibility traces. | `learning × plastic_weights / 1000` per step |
-| **Hybrid** | Emerald | **Dual-pathway residual ($\mu = \mu_{\text{inst}} + \beta\,\mu_{\text{learn}}$).** Runs a fixed Instinct network in parallel with a plastic Adaptive or Predictive network. Both pathways are inherited separately with mutation, and the mixing weight $\beta \in [0, 1]$ mutates at birth so evolution tunes the balance between Instinct and Learning. | `learning × learner_plastic_weights / 1000` per step (Instinct pathway pays 0 upkeep) |
+| **Instinct** | Amber | **None.** Weights stay fixed from birth to death; adaptation happens only through mutation and selection. | `0` |
+| **Adaptive** | Teal | **Meal-triggered REINFORCE.** Accumulates an eligibility trace of policy gradients and updates weights only on meals (positively for food, negatively for poison). | `learning × plastic / 1000` per step |
+| **Predictive** | Violet | **Online TD($\lambda$) actor-critic.** Estimates future discounted energy $V(s)$ and updates actor and critic weights every step from $\delta = r + \gamma V(s') - V(s)$. | `learning × plastic / 1000` per step |
+| **Hybrid** | Emerald | **Dual-pathway residual** ($\mu = \mu_{\text{inst}} + \beta\,\mu_{\text{learn}}$). Runs a fixed Instinct backbone in parallel with a plastic Adaptive or Predictive learner; $\beta \in [0, 1]$ mutates at birth. | `learning × learner_plastic / 1000` per step |
 
-All types pass **mutated birth weights** (not learned lifetime changes or neuron
-mutes) to their offspring. When single-pathway types share the same hidden layer
-shape and activation, their founders start as matched sets with identical initial
-policy weights for fair comparison.
+All types use **Darwinian inheritance**: offspring inherit mutated birth weights
+(not lifetime weight edits or neuron mutes). Single-pathway types with matching
+layer shapes and activations start from identical founder weights for fair
+comparisons.
 
-## Brain Designer studio
+## Brain Designer
 
-Click **Brain Designer** in the top bar (or in the left panel) to design each
-type's network and starting population:
+Click **Brain Designer** in the top bar to configure every type's network and
+starting counts before resetting the pond.
 
-- **Starting counts:** set `hybrid`, `predictive`, `adaptive`, and `instinct`
-  counts independently (up to 96 swimmers total), or use quick comparison
-  presets.
-- **Hidden layers:** **0 to 4 hidden layers**, each with **1 to 128 units** (plus
-  one-click templates from `Linear []` up to `Max [128, 128, 64, 32]`).
-- **Live architecture diagram:** previews every layer, matrix dimensions, fixed
-  vs. plastic pathways, and dual-pathway Hybrid blending before you reset.
-- **Activation & plasticity:** `tanh` or `ReLU`; `output`-only or `all`-layer
-  plasticity via batched PyTorch autograd (all inference and backprop run in
-  Python — the browser UI is strictly a viewer/controller).
-- **Design JSON export/import:** export just your brain designs as a JSON file
-  for `evolab run --config`, or import an existing config straight into the
-  studio.
+![EvoLab Brain Designer showing a dual-pathway Hybrid architecture](docs/assets/brain-designer.png)
 
-## Inspect brains and governing equations
+- **Up to 4 hidden layers × 128 units** per pathway, or `0` hidden layers for a
+  direct linear policy, with one-click templates (`Linear` through `Max`).
+- **Per-type controls:** `tanh` or `ReLU` activation, `output`-only or
+  `all`-layer plasticity via batched PyTorch autograd, and full learning
+  hyperparameters ($\alpha$, $\alpha_\pi$, $\alpha_V$, $\gamma$, $\lambda$, and
+  Hybrid's paired learner + initial $\beta$).
+- **Live cost comparison:** the left rail compares total weights, plastic
+  weights, and per-step energy cost across all four types before you apply.
+- **Portable JSON designs:** **Export JSON** saves a config file you can pass
+  directly to `uv run evolab run --config evolab-brains.json`; **Import JSON**
+  loads any config back into the studio.
 
-Select any creature to open it in the **Inspector**:
+## Live inspection and governing equations
 
-- **Multi-layer neural map:** renders 0–3 hidden layers and up to 160 strongest
-  connections per layer (showing the count when capped). Click any hidden neuron
-  to mute or re-enable it and compare pre-noise outputs while paused.
-- **Governing equations:** shows the exact Decision, Energy per step, and
-  Learning equations for the selected creature. Hover or click any symbol to
-  highlight every place it appears and read its plain-English name, meaning, and
-  current live value. Predictive creatures also display live $V(s)$, step reward
-  $r$, and TD surprise $\delta$.
+<table>
+<tr>
+<td valign="top">
 
-The same equations are generated by the engine for the CLI and Python:
+Select any creature in the pond to inspect its live state:
+
+- **Interactive neural map:** renders up to 4 hidden layers (or both pathways
+  for a Hybrid) showing the 160 strongest connections per layer. Pause and click
+  any hidden neuron to mute it and compare pre-noise outputs.
+- **Governing equations:** the engine generates the exact Decision, Energy, and
+  Learning formulas for the selected creature. Hover or click any symbol (such
+  as `δ` or `β`) to highlight every occurrence and read its plain-English name,
+  meaning, and live value.
+
+The exact same equations are available from the CLI and Python:
 
 ```sh
-uv run evolab inspect --config configs/predictive.json --steps 10
-uv run evolab inspect --load run.json --id 3
-uv run evolab explain predictive.discount
+uv run evolab inspect --config configs/hybrid.json --steps 10
+uv run evolab inspect --load pond.json --id 1 --json
+uv run evolab explain hybrid.beta
 ```
 
 ```python
@@ -106,11 +98,18 @@ world.run(20)
 print(world.describe(world.state.swimmers[0]))
 ```
 
-## Write your own network and learning algorithm in Python
+</td>
+<td width="300" valign="top">
+  <img src="docs/assets/equations.png" alt="Inspector governing equations panel with TD surprise highlighted" width="290" />
+</td>
+</tr>
+</table>
 
-You can define a custom neural network (for example a PyTorch `nn.Module` with
-recurrence, residual blocks, Hebbian plasticity, or your own RL update) by
-subclassing `CustomBrain` and registering it with `@register_brain`.
+## Write your own network and learning algorithm
+
+Subclass `CustomBrain` and decorate it with `@register_brain("name")` to drop
+any custom PyTorch `nn.Module`, recurrent network, or RL rule into a pond
+alongside the built-in swimmers:
 
 ```python
 import numpy as np
@@ -118,131 +117,78 @@ import torch
 from torch import nn
 from evolab import CustomBrain, decode_array, encode_array, register_brain
 
-
 @register_brain("my_learner")
 class MyLearner(CustomBrain):
-    def __init__(self, inputs: int, hidden: int, lr: float):
-        self.inputs, self.hidden, self.lr = inputs, hidden, lr
-        self.net = nn.Sequential(nn.Linear(inputs, hidden), nn.Tanh(), nn.Linear(hidden, 3))
-        self.born = {k: v.detach().cpu().numpy().copy() for k, v in self.net.state_dict().items()}
-
     @classmethod
-    def create(cls, rng: np.random.Generator, inputs: int, params: dict):
-        brain = cls(inputs, int(params.get("hidden", 12)), float(params.get("lr", 0.005)))
-        with torch.no_grad():
-            for name, p in brain.net.named_parameters():
-                arr = rng.normal(0, 0.4, size=p.shape).astype(np.float32)
-                if name == "2.bias":
-                    arr[2] += 0.75
-                p.copy_(torch.from_numpy(arr))
-        brain.born = {k: v.detach().cpu().numpy().copy() for k, v in brain.net.state_dict().items()}
-        return brain
+    def create(cls, rng: np.random.Generator, inputs: int, params: dict): ...
+    def spawn(self, rng: np.random.Generator, mutation: float): ...
+    def decide(self, inputs: np.ndarray, *, device: str = "cpu") -> np.ndarray: ...
 
-    def spawn(self, rng: np.random.Generator, mutation: float):
-        child = MyLearner(self.inputs, self.hidden, self.lr)
-        with torch.no_grad():
-            child.net.load_state_dict({
-                k: torch.from_numpy((arr + rng.normal(0, mutation, arr.shape)).astype(np.float32))
-                for k, arr in self.born.items()
-            })
-        child.born = {k: v.detach().cpu().numpy().copy() for k, v in child.net.state_dict().items()}
-        return child
-
+    # Optional hooks for full RL, energy billing, inspection, and equations:
+    def on_next_observation(self, inputs: np.ndarray, *, device: str = "cpu") -> None: ...
+    def learn(self, *, inputs, action, noise, reward, meal_gain, device="cpu") -> None: ...
     @property
-    def enabled_units(self) -> int:
-        return self.hidden  # billed by `thinking`
-
+    def enabled_units(self) -> int: ...     # billed by `thinking`
     @property
-    def plastic_weights(self) -> int:
-        return sum(p.numel() for p in self.net.parameters())  # billed by `learning`
+    def plastic_weights(self) -> int: ...   # billed by `learning`
 
-    @torch.inference_mode()
-    def decide(self, inputs: np.ndarray, *, device: str = "cpu") -> np.ndarray:
-        return self.net(torch.as_tensor(inputs, dtype=torch.float32)).numpy()
-
-    def on_next_observation(self, inputs: np.ndarray, *, device: str = "cpu") -> None:
-        pass  # optional: called at start of step t+1 with s' before decide()
-
-    def learn(self, *, inputs, action, noise, reward, meal_gain, device="cpu") -> None:
-        pass  # called each step after movement, costs and meals
-
-    def to_state(self) -> dict:
-        return {
-            "inputs": self.inputs,
-            "hidden": self.hidden,
-            "lr": self.lr,
-            "net": {k: encode_array(v.detach().cpu().numpy()) for k, v in self.net.state_dict().items()},
-            "born": {k: encode_array(v) for k, v in self.born.items()},
-        }
-
+    def to_state(self) -> dict: ...         # use encode_array / decode_array for base64 float32
     @classmethod
-    def from_state(cls, state: dict):
-        brain = cls(state["inputs"], state["hidden"], state["lr"])
-        brain.net.load_state_dict({k: torch.from_numpy(decode_array(v)) for k, v in state["net"].items()})
-        brain.born = {k: decode_array(v) for k, v in state["born"].items()}
-        return brain
+    def from_state(cls, state: dict): ...
 ```
 
-See [examples/custom_brain.py](examples/custom_brain.py) for a complete runnable
-example. Run your plugin across all three interfaces:
+See [examples/custom_brain.py](examples/custom_brain.py) for a complete,
+runnable PyTorch `nn.Module` + reward-modulated Hebbian learner. Once written,
+the same plugin runs across all three interfaces:
 
-- **Python:**
-  ```python
-  from evolab import Settings, World
-  from my_algo import MyLearner
+```sh
+# Headless CLI
+uv run evolab run --plugin examples/custom_brain.py --config exp.json --steps 1000
 
-  world = World(
-      Settings(custom={"my_learner": {"count": 6, "params": {"hidden": 12, "lr": 0.005}}}),
-      brains={"my_learner": MyLearner},
-  )
-  print(world.run(500))
-  ```
-- **Headless CLI:**
-  ```sh
-  uv run evolab run --plugin examples/custom_brain.py --config exp.json --steps 1000
-  ```
-- **Web UI & WebSocket server:**
-  ```sh
-  uv run evolab serve --plugin examples/custom_brain.py
-  ```
-  Loaded plugins appear under **Loaded Python plugins** in **Brains & starting
-  counts**, where you can add them alongside Instinct, Adaptive, and Predictive
-  swimmers.
+# Web UI & WebSocket server (appears under "Loaded Python plugins" in Brain Designer)
+uv run evolab serve --plugin examples/custom_brain.py
+```
 
-Optional hooks on `CustomBrain`: override `decide_batch` for vectorized
-execution, `mute(layer, index)` for neuron muting, `inspect(inputs)` for custom
-visualizations, and `equations(swimmer_info, settings_info)` to show your custom
-equations in the Inspector and CLI.
+```python
+from evolab import Settings, World
+from examples.custom_brain import HebbianMLP
+
+world = World(
+    Settings(custom={"hebbian_mlp": {"count": 6, "params": {"hidden": 12, "lr": 0.005}}}),
+    brains={"hebbian_mlp": HebbianMLP},
+)
+print(world.run(500))
+```
 
 ## Habitats and experimental conditions
 
-Click the habitat name above the water (or the **Habitat** / **Conditions** tabs
-in the reset dialog) to choose a map and enable optional conditions:
+| Habitat | What changes | Preset |
+| --- | --- | --- |
+| **Open Pond** | Reflecting walls, algae only, 6 sensors. | [configs/pond.json](configs/pond.json) |
+| **Archipelago** | 1–12 rocky islands block movement and hide food; adds 3 bank proximity rays. | [configs/archipelago.json](configs/archipelago.json) |
+| **Seasonal Lagoon** | Algae and spores swap energy values every `season_steps` (default 500). | [configs/seasonal.json](configs/seasonal.json) |
+| **Tidal Channel** | Eastward current peaks down the center and wraps horizontally. | [configs/tidal.json](configs/tidal.json) |
 
-| Habitat | What changes |
-| --- | --- |
-| **Open Pond** | Reflecting walls, algae only, 6 sensors. |
-| **Archipelago** | 1–12 rocky islands block movement and occlude food; adds 3 bank proximity rays. |
-| **Seasonal Lagoon** | Algae and spores swap energy values every `season_steps` (default 500). |
-| **Tidal Channel** | Eastward current peaks down the center; wraps horizontally for sensing and motion. |
+Five optional conditions combine freely in any habitat (see
+[configs/conditions.json](configs/conditions.json)): **Poisonous food**
+(`poison_rate`, −18 energy), **Day and night** (`phase_steps`, 35% sight at
+night), **Moving food** (`food_speed`), **Short-term memory** (`memory`, 3
+fading food traces), and **Sensor evolution** (`evolve_sensors`, heritable sight
+and side angles).
 
-Optional conditions work in any habitat: **Poisonous food** (`poison_rate`, −18
-energy), **Day and night** (`phase_steps`, sight drops to 35% at night),
-**Moving food** (`food_speed`), **Short-term memory** (`memory`, 3 fading food
-traces), and **Sensor evolution** (`evolve_sensors`, heritable sight and side
-angles with sight upkeep `0.01 × (sight / 125)²`).
+## CLI, WebSocket API, and Python parity
 
-## Headless CLI and Python runs
+The CLI, WebSocket server, and Python API share one engine, one deep-merged
+`Settings` schema, and one version-2 snapshot format (compact base64 `float32`
+arrays + NumPy RNG state for exact CPU replay). See [docs/worlds.md](docs/worlds.md)
+for the complete WebSocket protocol and transfer walkthrough.
 
 ```sh
 uv run evolab run --config configs/pond.json --steps 500 --save pond.json
 uv run evolab run --load pond.json --steps 1000
 uv run evolab run --hybrid 8 --predictive 4 --adaptive 4 --instinct 4 --steps 1000
-uv run evolab run --each 6 --steps 1000
 uv run evolab run --config configs/hybrid.json --steps 2000
 uv run evolab run --config configs/predictive.json --steps 2000
-uv run evolab inspect --load pond.json --id 1
-uv run evolab explain hybrid.beta
 ```
 
 ```python
@@ -257,20 +203,19 @@ for cost in (0, 0.2, 1.0):
     print(cost, branch.run(1000))
 ```
 
-Snapshots (version 2) store weights and traces as base64 `float32` arrays along
-with settings, counters, mute masks, and NumPy RNG state for exact CPU replay.
+## Energy model
 
-## Model summary
+Every habitat caps at 96 swimmers (`CAP = 96`). Founders start at 110 energy,
+cap at 200, split with an offspring at 180 if space permits, and die at $\le 0$
+energy or age 3,600 steps. Each step spends:
 
-- Each habitat holds up to 96 swimmers (`CAP = 96`). Founders start with 110
-  energy; energy caps at 200. At 180 energy a swimmer splits its energy with an
-  offspring if space permits. Death occurs at $\le 0$ energy or age 3,600 steps.
-- Every step costs:
-  `living + movement × speed² + thinking × enabled_units + learning × plastic_weights / 1000`
-  (plus `0.01 × (daylight_sight / 125)²` when sensor evolution is enabled).
-- At 1× the server targets 20 steps per second. `--device cuda` moves PyTorch
-  policy/autograd execution to GPU when a compatible CUDA PyTorch build is
-  available.
+```text
+living + movement × speed² + thinking × enabled_units + learning × plastic_weights / 1000
+```
+
+Sensor evolution adds `0.01 × (daylight_sight / 125)²` per step. See
+[docs/parameters.md](docs/parameters.md) for worked examples. Pass
+`--device cuda` to move PyTorch inference and autograd onto a CUDA GPU.
 
 ## Development checks
 
