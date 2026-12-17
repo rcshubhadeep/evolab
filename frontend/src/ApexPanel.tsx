@@ -374,14 +374,22 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
             ? `Attn ${cfg.n_layers}L×${cfg.d_model}`
             : cfg.arch === "resnet"
               ? `Res ${cfg.n_layers}B×${cfg.d_model}`
-              : `MLP ${cfg.hidden.join("×")}`}
+              : cfg.arch === "mlp"
+                ? `MLP ${cfg.hidden.join("×")}`
+                : `${cfg.arch} ${cfg.n_layers}L×${cfg.d_model}`}
         </b>
       </button>
 
       {archOpen && (
         <div className="apex-arch-box">
           <div className="apex-arch-chips">
-            {BACKBONES.map((b) => (
+            {[
+              ...BACKBONES,
+              ...(frame.registered_apex_encoders ?? []).map((name) => ({
+                value: name,
+                label: name,
+              })),
+            ].map((b) => (
               <button
                 type="button"
                 key={b.value}
@@ -431,7 +439,7 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
                 </select>
               </label>
               <label className="row">
-                <span>{draftArch === "transformer" ? "Attn layers" : "Res blocks"}</span>
+                <span>{draftArch === "resnet" ? "Res blocks" : "Layers"}</span>
                 <span className="spacer" />
                 <input
                   type="number"
@@ -445,7 +453,7 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
                   }
                 />
               </label>
-              {draftArch === "transformer" && (
+              {draftArch !== "resnet" && (
                 <label className="row">
                   <span>Heads</span>
                   <span className="spacer" />

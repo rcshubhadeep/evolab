@@ -582,3 +582,139 @@ def test_resnet_and_transformer_backbones_train_attend_and_replay(arch):
 def test_transformer_validates_head_divisibility():
     with pytest.raises(ValueError, match="divisible"):
         preset_settings("arena", changes={"apex": {"arch": "transformer", "d_model": 100, "n_heads": 8}})
+
+
+def test_custom_apex_encoder_plugin_four_way_parity(tmp_path, monkeypatch, capsys):
+    """Custom @register_apex_encoder plugins must work identically in Python, CLI, and WebSocket API."""
+    from pathlib import Path
+
+    from torch import nn
+
+    from evolab import (
+        load_plugin,
+        register_apex_encoder,
+        registered_apex_encoders,
+        unregister_apex_encoder,
+    )
+
+    plugin = Path(__file__).resolve().parents[1] / "examples" / "gated_apex_encoder.py"
+    try:
+        load_plugin(plugin)
+        assert "gated_cross_modal" in registered_apex_encoders()
+
+        overrides = {
+            "seed": 47,
+            "apex": {
+                "arch": "gated_cross_modal",
+                "d_model": 128,
+                "n_heads": 4,
+                "n_layers": 2,
+                "frame_stack": 4,
+                "learning_starts": 32,
+                "batch_size": 16,
+                "train_every": 2,
+                "updates_per_step": 1,
+            },
+        }
+        # 1. Python
+        ref = World(preset_settings("arena", changes=overrides))
+        py_metrics = ref.run(38)
+        py_snap = ref.snapshot()
+        tel = ref.apex_telemetry()
+        assert tel is not None and tel["arch"] == "gated_cross_modal"
+        assert tel["updates"] > 0
+        assert sum(tel["attention"].values()) == pytest.approx(1.0, abs=0.02)
+
+        # 2. Headless CLI with --plugin
+        cli_save = tmp_path / "custom_apex.json"
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "evolab",
+                "run",
+                "--plugin",
+                str(plugin),
+                "--preset",
+                "arena",
+                "--steps",
+                "38",
+                "--set",
+                "seed=47",
+                "--set",
+                "apex.arch=gated_cross_modal",
+                "--set",
+                "apex.d_model=128",
+                "--set",
+                "apex.n_heads=4",
+                "--set",
+                "apex.n_layers=2",
+                "--set",
+                "apex.frame_stack=4",
+                "--set",
+                "apex.learning_starts=32",
+                "--set",
+                "apex.batch_size=16",
+                "--set",
+                "apex.train_every=2",
+                "--set",
+                "apex.updates_per_step=1",
+                "--save",
+                str(cli_save),
+            ],
+        )
+        main()
+        cli_metrics = json.loads(capsys.readouterr().out)
+        cli_snap = json.loads(cli_save.read_text(encoding="utf-8"))
+
+        # 3. WebSocket API (same path as Browser UI)
+        with TestClient(create_app()).websocket_connect("/ws") as ws:
+            first = ws.receive_json()
+            assert "gated_cross_modal" in first["registered_apex_encoders"]
+            ws.send_json({"op": "pause"})
+            while not ws.receive_json()["paused"]:
+                pass
+            ws.send_json({"op": "reset", "preset": "arena", "changes": overrides})
+            reply = ws.receive_json()
+            assert "error" not in reply, reply
+            for _ in range(38):
+                ws.send_json({"op": "step"})
+                ws_frame = ws.receive_json()
+            ws.send_json({"op": "save"})
+            ws_snap = ws.receive_json()["snapshot"]
+
+        assert py_metrics == cli_metrics == ws_frame["metrics"]
+        assert py_snap == cli_snap == ws_snap
+
+        # Also verify a minimal nn.Module encoder WITHOUT a return_attn kwarg works cleanly.
+        @register_apex_encoder("tiny_conv_test")
+        class TinyNoAttn(nn.Module):
+            def __init__(self, *, obs_dim, frame_stack, modalities, d_model, n_heads, n_layers, rng=None):
+                super().__init__()
+                self.net = nn.Linear(obs_dim * frame_stack, d_model)
+
+            def forward(self, state):
+                return self.net(state)
+
+        w_min = World(
+            preset_settings(
+                "arena",
+                changes={
+                    "apex": {
+                        "arch": "tiny_conv_test",
+                        "d_model": 64,
+                        "n_layers": 1,
+                        "frame_stack": 2,
+                        "learning_starts": 32,
+                        "batch_size": 16,
+                        "train_every": 2,
+                    }
+                },
+            )
+        )
+        w_min.run(36)
+        assert w_min.state.swimmers[0].brain.updates > 0
+        assert w_min.apex_telemetry()["attention"] == {}
+    finally:
+        unregister_apex_encoder("gated_cross_modal")
+        unregister_apex_encoder("tiny_conv_test")

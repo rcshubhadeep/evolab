@@ -10,6 +10,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from .apex import registered_apex_encoders
 from .brains import MAX_LAYERS, MAX_UNITS, CustomBrain
 from .habitats import CAP, HEIGHT, SIGHT, WIDTH, FoodKind, clear
 from .presets import load_catalog
@@ -177,6 +178,7 @@ class Lab:
             "settings": state.settings.model_dump(),
             "presets": self._presets_payload,
             "registered_brains": sorted(self.world.brains),
+            "registered_apex_encoders": registered_apex_encoders(),
             "metrics": self.world.metrics(),
             "food": [f.pos for f in state.food],
             "food_types": [f.kind for f in state.food],

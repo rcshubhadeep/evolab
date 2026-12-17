@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import math
 import zlib
 from collections import deque
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import torch
@@ -16,7 +17,40 @@ from torch import nn
 
 from .brains import OUTPUTS
 
-ApexArch = Literal["mlp", "resnet", "transformer"]
+BUILTIN_APEX_ARCHS = ("mlp", "resnet", "transformer")
+ApexArch = str
+
+APEX_ENCODER_REGISTRY: dict[str, type[nn.Module]] = {}
+
+
+def register_apex_encoder(name: str, cls: type[nn.Module] | None = None):
+    """Register a custom PyTorch nn.Module encoder for Apex SAC under a short name.
+
+    The class constructor receives keyword arguments:
+        obs_dim, frame_stack, modalities, d_model, n_heads, n_layers, rng
+    and `forward(state)` (or `forward(state, return_attn=False)`) maps normalized
+    stacked states `(B, frame_stack * obs_dim)` to `(B, d_model)` (or `(feat, attn_dict)`).
+    """
+    if not name or not name.replace("_", "").replace("-", "").isalnum():
+        raise ValueError("Apex encoder name must be non-empty alphanumeric (plus _ or -)")
+    if name in BUILTIN_APEX_ARCHS:
+        raise ValueError(f"{name!r} is reserved for a built-in Apex backbone")
+
+    def _register(enc_cls: type[nn.Module]) -> type[nn.Module]:
+        if not isinstance(enc_cls, type) or not issubclass(enc_cls, nn.Module):
+            raise TypeError("Custom Apex encoder must subclass torch.nn.Module")
+        APEX_ENCODER_REGISTRY[name] = enc_cls
+        return enc_cls
+
+    return _register if cls is None else _register(cls)
+
+
+def unregister_apex_encoder(name: str) -> None:
+    APEX_ENCODER_REGISTRY.pop(name, None)
+
+
+def registered_apex_encoders() -> list[str]:
+    return sorted(APEX_ENCODER_REGISTRY)
 
 LOG_STD_MIN = -5.0
 LOG_STD_MAX = 2.0
@@ -224,6 +258,14 @@ class ApexConfig(_Model):
     learning_starts: int = Field(default=256, ge=32, le=5000)
     respawn_mutation: float = Field(default=0.0, ge=0.0, le=0.05)
     rewards: ApexRewardConfig = Field(default_factory=ApexRewardConfig)
+
+    @field_validator("arch")
+    @classmethod
+    def check_arch(cls, value: str) -> str:
+        if value not in BUILTIN_APEX_ARCHS and value not in APEX_ENCODER_REGISTRY:
+            known = ", ".join([*BUILTIN_APEX_ARCHS, *sorted(APEX_ENCODER_REGISTRY)])
+            raise ValueError(f"Unknown Apex arch {value!r} (available: {known})")
+        return value
 
     @field_validator("hidden")
     @classmethod
@@ -855,11 +897,30 @@ class ApexBrain:
             self.encoder_target.load_state_dict(self.encoder.state_dict())
             feat_dim = self.d_model
             head_hidden = (self.d_model,)
+        elif self.arch in APEX_ENCODER_REGISTRY:
+            enc_cls = APEX_ENCODER_REGISTRY[self.arch]
+            enc_kw = {
+                "obs_dim": self.inputs,
+                "frame_stack": self.frame_stack,
+                "modalities": self.modalities,
+                "d_model": self.d_model,
+                "n_heads": self.n_heads,
+                "n_layers": self.n_layers,
+            }
+            self.encoder = enc_cls(**enc_kw, rng=rng).to(self.device)
+            self.encoder_target = enc_cls(**enc_kw, rng=None).to(self.device)
+            self.encoder_target.load_state_dict(self.encoder.state_dict())
+            feat_dim = int(getattr(self.encoder, "out_dim", self.d_model))
+            head_hidden = (self.d_model,)
         else:
             self.encoder = None
             self.encoder_target = None
             feat_dim = self.state_dim
             head_hidden = self.hidden
+        self._encoder_accepts_attn = (
+            self.encoder is not None
+            and "return_attn" in inspect.signature(self.encoder.forward).parameters
+        )
 
         self.actor = SquashedGaussianActor(
             feat_dim, head_hidden, action_dim=self.outputs, rng=rng
@@ -1057,9 +1118,15 @@ class ApexBrain:
         enc = self.encoder_target if target else self.encoder
         if enc is None:
             return normed, None
-        if return_attn:
-            return enc(normed, return_attn=True)
-        return enc(normed, return_attn=False), None
+        if return_attn and self._encoder_accepts_attn:
+            res = enc(normed, return_attn=True)
+            if isinstance(res, tuple):
+                return res[0], res[1]
+            return res, None
+        res = enc(normed, return_attn=False) if self._encoder_accepts_attn else enc(normed)
+        if isinstance(res, tuple):
+            return res[0], None
+        return res, None
 
     @property
     def plastic_weights(self) -> int:
@@ -1190,7 +1257,10 @@ class ApexBrain:
         self.to(self.device)
         st = torch.as_tensor(state[None, :], dtype=torch.float32, device=self.device)
         with torch.no_grad():
-            feat, attn = self._encode(st, return_attn=(self.arch == "transformer"))
+            want_attn = self.arch == "transformer" or (
+                self.arch not in BUILTIN_APEX_ARCHS and self._encoder_accepts_attn
+            )
+            feat, attn = self._encode(st, return_attn=want_attn)
             if attn is not None:
                 self.last_attention = attn
             if not deterministic and self.buffer.size < cfg.learning_starts:
@@ -1419,6 +1489,8 @@ class ApexBrain:
             )
         if self.arch == "resnet":
             return f"SAC ResNet {self.n_layers}B × {self.d_model}d (stack {self.frame_stack})"
+        if self.arch != "mlp":
+            return f"SAC {self.arch} {self.n_layers}L × {self.d_model}d (stack {self.frame_stack})"
         return f"SAC MLP [{', '.join(map(str, self.hidden))}] ×3 · stack {self.frame_stack}"
 
     def inspect_dict(self, obs: np.ndarray, device: str = "cpu") -> dict[str, Any]:

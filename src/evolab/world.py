@@ -1658,6 +1658,11 @@ class World:
                 f"z = ResNet(RSNorm(s_t))  "
                 f"(Pre-LN residual · {brain.n_layers}B×{brain.d_model}d)"
             )
+        elif brain.arch != "mlp":
+            enc_line = (
+                f"z = {brain.arch}(RSNorm(s_t))  "
+                f"(custom encoder · {brain.n_layers}L×{brain.d_model}d×{brain.n_heads}H)"
+            )
         else:
             enc_line = f"z = MLP(s_t)  (LayerNorm + SiLU · {list(brain.hidden)})"
 

@@ -116,7 +116,7 @@ export type ApexRewardConfig = {
   effort_penalty: number;
 };
 
-export type ApexArch = "mlp" | "resnet" | "transformer";
+export type ApexArch = string;
 
 export type ApexConfig = {
   count: number;
@@ -328,6 +328,7 @@ export type Frame = {
   settings: Settings;
   presets: Preset[];
   registered_brains: string[];
+  registered_apex_encoders?: string[];
   width: number;
   height: number;
   sight: number;

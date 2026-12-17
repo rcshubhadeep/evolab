@@ -1194,17 +1194,22 @@ def unregister_brain(name: str) -> None:
 
 
 def load_plugin(path: str | Path) -> list[str]:
-    """Import a Python file that calls register_brain() and return newly registered names."""
+    """Import a Python file that registers CustomBrain or Apex encoders and return new names."""
+    from .apex import APEX_ENCODER_REGISTRY
+
     file_path = Path(path).resolve()
     if not file_path.is_file():
         raise FileNotFoundError(f"Plugin file not found: {file_path}")
-    before = set(BRAIN_REGISTRY)
+    before_brains = set(BRAIN_REGISTRY)
+    before_encoders = set(APEX_ENCODER_REGISTRY)
     spec = importlib.util.spec_from_file_location(f"evolab_plugin_{file_path.stem}", file_path)
     if spec is None or spec.loader is None:
         raise ValueError(f"Could not load plugin module from {file_path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return sorted(set(BRAIN_REGISTRY) - before)
+    new_brains = set(BRAIN_REGISTRY) - before_brains
+    new_encoders = set(APEX_ENCODER_REGISTRY) - before_encoders
+    return sorted(new_brains | new_encoders)
 
 
 Brain = MLPBrain | HybridBrain | CustomBrain

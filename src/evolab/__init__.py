@@ -1,6 +1,13 @@
 """EvoLab artificial life simulator."""
 
-from .apex import ApexBrain, ApexConfig, ApexRewardConfig
+from .apex import (
+    ApexBrain,
+    ApexConfig,
+    ApexRewardConfig,
+    register_apex_encoder,
+    registered_apex_encoders,
+    unregister_apex_encoder,
+)
 from .brains import (
     AdaptiveConfig,
     CustomBrain,
@@ -51,6 +58,9 @@ __all__ = [
     "load_catalog",
     "load_plugin",
     "preset_settings",
+    "register_apex_encoder",
     "register_brain",
+    "registered_apex_encoders",
+    "unregister_apex_encoder",
     "unregister_brain",
 ]
