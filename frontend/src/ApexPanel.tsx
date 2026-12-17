@@ -152,7 +152,23 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
 
       <label className="slider apex-knob">
         <span className="row">
-          <span>Updates / step</span>
+          <span>Train every</span>
+          <span className="spacer" />
+          <output>{cfg.train_every} {cfg.train_every === 1 ? "step" : "steps"}</output>
+        </span>
+        <input
+          type="range"
+          min={1}
+          max={16}
+          step={1}
+          value={cfg.train_every}
+          onChange={(e) => setRL({ train_every: Number(e.target.value) })}
+        />
+      </label>
+
+      <label className="slider apex-knob">
+        <span className="row">
+          <span>Updates / train</span>
           <span className="spacer" />
           <output className={cfg.updates_per_step === 0 ? "knob-off" : ""}>
             {cfg.updates_per_step === 0 ? "PAUSED" : cfg.updates_per_step}
@@ -334,6 +350,9 @@ export function ApexTelemetryPanel({
       <div className="apex-buffer">
         <div className="row">
           <span>Replay buffer</span>
+          <span className={`device-badge ${apex.device === "cuda" ? "is-gpu" : ""}`}>
+            {apex.device.toUpperCase()}
+          </span>
           <span className="spacer" />
           <b>
             {apex.buffer_size.toLocaleString()} / {apex.buffer_capacity.toLocaleString()}

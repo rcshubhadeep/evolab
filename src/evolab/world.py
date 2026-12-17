@@ -19,6 +19,7 @@ from .apex import (
     ApexBrain,
     ApexConfig,
     ApexRewardConfig,
+    resolve_device,
 )
 from .brains import (
     BRAIN_REGISTRY,
@@ -513,7 +514,7 @@ class World:
         settings: Settings | None = None,
         *,
         each: int | None = None,
-        device: str = "cpu",
+        device: str = "auto",
         brains: dict[str, type[CustomBrain]] | None = None,
     ):
         settings = settings or Settings()
@@ -525,7 +526,7 @@ class World:
             if brain_name not in self.brains:
                 raise ValueError(f"Unknown custom brain {brain_name!r}")
         self.state = State(settings=settings)
-        self.device = device
+        self.device = resolve_device(device)
         self.rng = np.random.default_rng(self.state.settings.seed)
         self.refill(self.state.settings.food)
         self._populate_initial()
@@ -614,7 +615,7 @@ class World:
     def restore(
         cls,
         data,
-        device: str = "cpu",
+        device: str = "auto",
         *,
         brains: dict[str, type[CustomBrain]] | None = None,
     ):
@@ -623,10 +624,10 @@ class World:
         world = cls.__new__(cls)
         world.brains = registry
         world.state = state
-        world.device = device
+        world.device = resolve_device(device)
         for s in state.swimmers:
             if isinstance(s.brain, ApexBrain):
-                s.brain.to(device)
+                s.brain.to(world.device)
         world.rng = np.random.default_rng(0)
         try:
             world.rng.bit_generator.state = state.random_state

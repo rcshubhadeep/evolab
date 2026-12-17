@@ -126,6 +126,7 @@ export type ApexConfig = {
   alpha: number;
   auto_alpha: boolean;
   batch_size: number;
+  train_every: number;
   updates_per_step: number;
   learning_starts: number;
   rewards: ApexRewardConfig;
@@ -146,6 +147,7 @@ export type ApexEpisode = {
 };
 
 export type ApexTelemetry = {
+  device: string;
   episode: number;
   episode_steps: number;
   episode_return: number;

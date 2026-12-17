@@ -2384,6 +2384,21 @@ dialog.presets-modal {
   height: 100%;
   background: #10b981;
 }
+.device-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--well);
+  color: var(--dim);
+  border: 1px solid var(--line);
+}
+.device-badge.is-gpu {
+  background: #e6f6ef;
+  color: #0d7c58;
+  border-color: #bfe8d6;
+}
 .apex-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

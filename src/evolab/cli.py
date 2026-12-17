@@ -157,7 +157,12 @@ def main():
         )
 
     for cmd in (serve, run, inspect_cmd):
-        cmd.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+        cmd.add_argument(
+            "--device",
+            choices=["auto", "cpu", "cuda"],
+            default="auto",
+            help="Compute device (default: auto uses CUDA when available)",
+        )
         cmd.add_argument(
             "--plugin",
             type=Path,

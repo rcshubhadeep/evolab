@@ -30,6 +30,7 @@
     "alpha": 0.2,
     "auto_alpha": true,
     "batch_size": 64,
+    "train_every": 4,
     "updates_per_step": 1,
     "learning_starts": 256,
     "rewards": {

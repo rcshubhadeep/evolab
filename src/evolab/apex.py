@@ -41,10 +41,18 @@ APEX_LIVE_KEYS = {
     "alpha",
     "auto_alpha",
     "batch_size",
+    "train_every",
     "updates_per_step",
     "learning_starts",
     "rewards",
 }
+
+
+def resolve_device(device: str = "auto") -> str:
+    """Resolve 'auto' to 'cuda' when a CUDA GPU is available, otherwise 'cpu'."""
+    if device == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    return device
 
 APEX_GUIDES: dict[str, dict[str, str]] = {
     "count": {
@@ -96,6 +104,11 @@ APEX_GUIDES: dict[str, dict[str, str]] = {
         "label": "Mini-batch size",
         "effect": "Number of experience transitions sampled from the replay buffer per gradient step (16 to 512).",
         "selection": "Larger batches reduce gradient variance at higher compute cost per step.",
+    },
+    "train_every": {
+        "label": "Train every N steps",
+        "effect": "Run SAC gradient updates once every N simulation steps (1 to 32) and on episode end. Live knob.",
+        "selection": "Training every 4 steps is standard in SAC and keeps live browser playback smooth while remaining sample-efficient.",
     },
     "updates_per_step": {
         "label": "Updates per step",
@@ -174,6 +187,7 @@ class ApexConfig(_Model):
     alpha: float = Field(default=0.2, ge=0.0, le=2.0)
     auto_alpha: bool = True
     batch_size: int = Field(default=64, ge=16, le=512)
+    train_every: int = Field(default=4, ge=1, le=32)
     updates_per_step: int = Field(default=1, ge=0, le=8)
     learning_starts: int = Field(default=256, ge=32, le=5000)
     rewards: ApexRewardConfig = Field(default_factory=ApexRewardConfig)
@@ -188,13 +202,32 @@ class ApexConfig(_Model):
         return list(value)
 
 
-def _build_trunk(in_dim: int, hidden: tuple[int, ...]) -> nn.Sequential:
+def _init_orthogonal(lin: nn.Linear, rng: np.random.Generator | None, gain: float) -> None:
+    if rng is None:
+        return
+    rows, cols = lin.weight.shape
+    flat = rng.standard_normal((rows, cols)).astype(np.float64)
+    if rows < cols:
+        flat = flat.T
+    q, r = np.linalg.qr(flat)
+    signs = np.sign(np.diag(r))
+    signs[signs == 0] = 1.0
+    q *= signs
+    if rows < cols:
+        q = q.T
+    with torch.no_grad():
+        lin.weight.copy_(torch.from_numpy((q * gain).astype(np.float32)))
+        lin.bias.zero_()
+
+
+def _build_trunk(
+    in_dim: int, hidden: tuple[int, ...], rng: np.random.Generator | None = None
+) -> nn.Sequential:
     layers: list[nn.Module] = []
     prev = in_dim
     for width in hidden:
         lin = nn.Linear(prev, width)
-        nn.init.orthogonal_(lin.weight, gain=math.sqrt(2.0))
-        nn.init.zeros_(lin.bias)
+        _init_orthogonal(lin, rng, math.sqrt(2.0))
         layers.extend([lin, nn.LayerNorm(width), nn.SiLU()])
         prev = width
     return nn.Sequential(*layers)
@@ -203,17 +236,23 @@ def _build_trunk(in_dim: int, hidden: tuple[int, ...]) -> nn.Sequential:
 class SquashedGaussianActor(nn.Module):
     """SAC stochastic policy outputting squashed actions a = tanh(u) in (-1, 1)^3."""
 
-    def __init__(self, state_dim: int, hidden: tuple[int, ...], action_dim: int = OUTPUTS):
+    def __init__(
+        self,
+        state_dim: int,
+        hidden: tuple[int, ...],
+        action_dim: int = OUTPUTS,
+        rng: np.random.Generator | None = None,
+    ):
         super().__init__()
         self.hidden = hidden
-        self.trunk = _build_trunk(state_dim, hidden)
+        self.trunk = _build_trunk(state_dim, hidden, rng)
         last = hidden[-1]
         self.mu_head = nn.Linear(last, action_dim)
         self.log_std_head = nn.Linear(last, action_dim)
-        nn.init.orthogonal_(self.mu_head.weight, gain=0.01)
-        nn.init.zeros_(self.mu_head.bias)
-        nn.init.orthogonal_(self.log_std_head.weight, gain=0.01)
-        nn.init.constant_(self.log_std_head.bias, -0.5)
+        _init_orthogonal(self.mu_head, rng, 0.01)
+        _init_orthogonal(self.log_std_head, rng, 0.01)
+        with torch.no_grad():
+            self.log_std_head.bias.fill_(-0.5)
 
     def forward_features(self, state: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
         activations: list[torch.Tensor] = []
@@ -249,12 +288,17 @@ class SquashedGaussianActor(nn.Module):
 class QNetwork(nn.Module):
     """Single Q(s, a) critic with LayerNorm + SiLU for stable off-policy replay learning."""
 
-    def __init__(self, state_dim: int, hidden: tuple[int, ...], action_dim: int = OUTPUTS):
+    def __init__(
+        self,
+        state_dim: int,
+        hidden: tuple[int, ...],
+        action_dim: int = OUTPUTS,
+        rng: np.random.Generator | None = None,
+    ):
         super().__init__()
-        self.trunk = _build_trunk(state_dim + action_dim, hidden)
+        self.trunk = _build_trunk(state_dim + action_dim, hidden, rng)
         self.head = nn.Linear(hidden[-1], 1)
-        nn.init.orthogonal_(self.head.weight, gain=1.0)
-        nn.init.zeros_(self.head.bias)
+        _init_orthogonal(self.head, rng, 1.0)
 
     def forward(self, state: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
         return self.head(self.trunk(torch.cat([state, action], dim=-1))).squeeze(-1)
@@ -263,23 +307,24 @@ class QNetwork(nn.Module):
 class RNDModule(nn.Module):
     """Lightweight Random Network Distillation for live non-stationary curiosity."""
 
-    def __init__(self, state_dim: int, embed_dim: int = 32):
+    def __init__(
+        self, state_dim: int, embed_dim: int = 32, rng: np.random.Generator | None = None
+    ):
         super().__init__()
-        self.target = nn.Sequential(
-            nn.Linear(state_dim, 64),
-            nn.SiLU(),
-            nn.Linear(64, embed_dim),
-        )
+        t1 = nn.Linear(state_dim, 64)
+        t2 = nn.Linear(64, embed_dim)
+        _init_orthogonal(t1, rng, math.sqrt(2.0))
+        _init_orthogonal(t2, rng, 1.0)
+        self.target = nn.Sequential(t1, nn.SiLU(), t2)
         for p in self.target.parameters():
             p.requires_grad_(False)
-        self.predictor = nn.Sequential(
-            nn.Linear(state_dim, 64),
-            nn.LayerNorm(64),
-            nn.SiLU(),
-            nn.Linear(64, 64),
-            nn.SiLU(),
-            nn.Linear(64, embed_dim),
-        )
+        p1 = nn.Linear(state_dim, 64)
+        p2 = nn.Linear(64, 64)
+        p3 = nn.Linear(64, embed_dim)
+        _init_orthogonal(p1, rng, math.sqrt(2.0))
+        _init_orthogonal(p2, rng, math.sqrt(2.0))
+        _init_orthogonal(p3, rng, 1.0)
+        self.predictor = nn.Sequential(p1, nn.LayerNorm(64), nn.SiLU(), p2, nn.SiLU(), p3)
         self.count = 0.0
         self.mean = 0.0
         self.m2 = 1.0
@@ -472,6 +517,7 @@ class ApexBrain:
         lr: float = 3e-4,
         alpha: float = 0.2,
         device: str = "cpu",
+        rng: np.random.Generator | None = None,
     ):
         self.inputs = int(inputs)
         self.outputs = OUTPUTS
@@ -479,34 +525,39 @@ class ApexBrain:
         self.activation = "silu"
         self.frame_stack = int(frame_stack)
         self.state_dim = self.inputs * self.frame_stack
-        self.device = device
+        self.device = resolve_device(device)
+        if self.device == "cpu" and torch.get_num_threads() > 1:
+            torch.set_num_threads(1)
 
-        self.actor = SquashedGaussianActor(self.state_dim, self.hidden).to(device)
-        self.q1 = QNetwork(self.state_dim, self.hidden).to(device)
-        self.q2 = QNetwork(self.state_dim, self.hidden).to(device)
-        self.q1_target = QNetwork(self.state_dim, self.hidden).to(device)
-        self.q2_target = QNetwork(self.state_dim, self.hidden).to(device)
+        self.actor = SquashedGaussianActor(self.state_dim, self.hidden, rng=rng).to(self.device)
+        self.q1 = QNetwork(self.state_dim, self.hidden, rng=rng).to(self.device)
+        self.q2 = QNetwork(self.state_dim, self.hidden, rng=rng).to(self.device)
+        self.q1_target = QNetwork(self.state_dim, self.hidden).to(self.device)
+        self.q2_target = QNetwork(self.state_dim, self.hidden).to(self.device)
         self.q1_target.load_state_dict(self.q1.state_dict())
         self.q2_target.load_state_dict(self.q2.state_dict())
-        for p in (*self.q1_target.parameters(), *self.q2_target.parameters()):
+        self._q_params = [*self.q1.parameters(), *self.q2.parameters()]
+        self._q_target_params = [*self.q1_target.parameters(), *self.q2_target.parameters()]
+        for p in self._q_target_params:
             p.requires_grad_(False)
 
-        self.rnd = RNDModule(self.state_dim).to(device)
+        self.rnd = RNDModule(self.state_dim, rng=rng).to(self.device)
 
         init_alpha = max(1e-4, float(alpha))
-        self.log_alpha = torch.tensor(math.log(init_alpha), dtype=torch.float32, device=device, requires_grad=True)
+        self.log_alpha = torch.tensor(
+            math.log(init_alpha), dtype=torch.float32, device=self.device, requires_grad=True
+        )
         self.target_entropy = -float(OUTPUTS)
 
         self._lr = float(lr)
         self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=self._lr)
-        self.critic_opt = torch.optim.Adam(
-            [*self.q1.parameters(), *self.q2.parameters()], lr=self._lr
-        )
+        self.critic_opt = torch.optim.Adam(self._q_params, lr=self._lr)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
         self.rnd_opt = torch.optim.Adam(self.rnd.predictor.parameters(), lr=self._lr)
 
         self.buffer = ComponentReplayBuffer(buffer_size, self.state_dim)
         self.frames: deque[np.ndarray] = deque(maxlen=self.frame_stack)
+        self.env_steps = 0
 
         # Pending transition awaiting next_obs on the following tick.
         self.pending_state: np.ndarray | None = None
@@ -543,34 +594,38 @@ class ApexBrain:
         cfg: ApexConfig,
         device: str = "cpu",
     ) -> ApexBrain:
-        seed = int(rng.integers(0, 2**31 - 1))
-        prev_state = torch.random.get_rng_state()
-        torch.manual_seed(seed)
-        try:
-            brain = cls(
-                inputs=inputs,
-                hidden=tuple(cfg.hidden),
-                frame_stack=cfg.frame_stack,
-                buffer_size=cfg.buffer_size,
-                lr=cfg.lr,
-                alpha=cfg.alpha,
-                device=device,
-            )
-        finally:
-            torch.random.set_rng_state(prev_state)
-        return brain
+        return cls(
+            inputs=inputs,
+            hidden=tuple(cfg.hidden),
+            frame_stack=cfg.frame_stack,
+            buffer_size=cfg.buffer_size,
+            lr=cfg.lr,
+            alpha=cfg.alpha,
+            device=device,
+            rng=rng,
+        )
 
     def to(self, device: str) -> ApexBrain:
-        if device == self.device:
+        target = resolve_device(device)
+        if target == self.device:
             return self
-        self.device = device
-        self.actor.to(device)
-        self.q1.to(device)
-        self.q2.to(device)
-        self.q1_target.to(device)
-        self.q2_target.to(device)
-        self.rnd.to(device)
-        self.log_alpha = self.log_alpha.detach().to(device).requires_grad_(True)
+        self.device = target
+        if self.device == "cpu" and torch.get_num_threads() > 1:
+            torch.set_num_threads(1)
+        self.actor.to(target)
+        self.q1.to(target)
+        self.q2.to(target)
+        self.q1_target.to(target)
+        self.q2_target.to(target)
+        self._q_params = [*self.q1.parameters(), *self.q2.parameters()]
+        self._q_target_params = [*self.q1_target.parameters(), *self.q2_target.parameters()]
+        self.rnd.to(target)
+        self.log_alpha = self.log_alpha.detach().to(target).requires_grad_(True)
+        for opt in (self.actor_opt, self.critic_opt, self.rnd_opt):
+            for pstate in opt.state.values():
+                for k, v in pstate.items():
+                    if isinstance(v, torch.Tensor):
+                        pstate[k] = v.to(target)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
         return self
 
@@ -735,9 +790,9 @@ class ApexBrain:
                 q_val = torch.minimum(self.q1(st, chosen), self.q2(st, chosen)).item()
                 self.last_entropy = float((-log_prob).item())
                 action_np = chosen[0].cpu().numpy().astype(np.float32)
-        self.last_q = float(q_val)
+        self.last_q = round(float(q_val), 6)
         self.last_alpha = self.current_alpha(cfg)
-        self.episode_q_sum += float(q_val)
+        self.episode_q_sum = round(self.episode_q_sum + self.last_q, 6)
         self.episode_steps += 1
         return action_np
 
@@ -763,10 +818,16 @@ class ApexBrain:
         self.last_breakdown = breakdown
         self.episode_return += reward
         self.buffer.add(self.pending_state, self.pending_action, comps, next_state, done)
+        self.env_steps += 1
         self.pending_state = None
         self.pending_action = None
         self.pending_comps = None
-        if not frozen and cfg.updates_per_step > 0 and self.buffer.size >= cfg.learning_starts:
+        if (
+            not frozen
+            and cfg.updates_per_step > 0
+            and self.buffer.size >= cfg.learning_starts
+            and (done or self.env_steps % cfg.train_every == 0)
+        ):
             self.train_steps(cfg, rng)
 
     def train_steps(self, cfg: ApexConfig, rng: np.random.Generator) -> None:
@@ -799,13 +860,11 @@ class ApexBrain:
 
             self.critic_opt.zero_grad(set_to_none=True)
             critic_loss.backward()
-            nn.utils.clip_grad_norm_(
-                [*self.q1.parameters(), *self.q2.parameters()], GRAD_CLIP_NORM
-            )
+            nn.utils.clip_grad_norm_(self._q_params, GRAD_CLIP_NORM)
             self.critic_opt.step()
 
             # 2. Actor update (reparameterization gradient through Q1 & Q2)
-            for p in (*self.q1.parameters(), *self.q2.parameters()):
+            for p in self._q_params:
                 p.requires_grad_(False)
             eps_pi = torch.as_tensor(
                 rng.standard_normal((batch, OUTPUTS)).astype(np.float32), device=self.device
@@ -818,7 +877,7 @@ class ApexBrain:
             actor_loss.backward()
             nn.utils.clip_grad_norm_(self.actor.parameters(), GRAD_CLIP_NORM)
             self.actor_opt.step()
-            for p in (*self.q1.parameters(), *self.q2.parameters()):
+            for p in self._q_params:
                 p.requires_grad_(True)
 
             # 3. Auto-entropy temperature update
@@ -830,13 +889,9 @@ class ApexBrain:
                 with torch.no_grad():
                     self.log_alpha.clamp_(-7.0, 2.0)
 
-            # 4. Polyak soft target update
-            tau = cfg.tau
+            # 4. Batched Polyak soft target update
             with torch.no_grad():
-                for p, p_targ in zip(self.q1.parameters(), self.q1_target.parameters(), strict=True):
-                    p_targ.data.lerp_(p.data, tau)
-                for p, p_targ in zip(self.q2.parameters(), self.q2_target.parameters(), strict=True):
-                    p_targ.data.lerp_(p.data, tau)
+                torch._foreach_lerp_(self._q_target_params, self._q_params, cfg.tau)
 
             self.updates += 1
             self.last_critic_loss = float(critic_loss.item())
@@ -877,6 +932,7 @@ class ApexBrain:
     def telemetry(self, tick: int) -> dict[str, Any]:
         recent = self.episodes[-10:]
         return {
+            "device": self.device,
             "episode": self.episode,
             "episode_steps": max(0, tick - self.episode_start_tick),
             "episode_return": round(self.episode_return, 3),
@@ -946,6 +1002,7 @@ class ApexBrain:
             "alpha_opt": _encode_opt_state(self.alpha_opt),
             "rnd_opt": _encode_opt_state(self.rnd_opt),
             "buffer": self.buffer.to_state(),
+            "env_steps": self.env_steps,
             "frames": [f.tolist() for f in self.frames],
             "pending_state": None if self.pending_state is None else self.pending_state.tolist(),
             "pending_action": None if self.pending_action is None else self.pending_action.tolist(),
@@ -1011,6 +1068,7 @@ class ApexBrain:
         brain.buffer = ComponentReplayBuffer.from_state(
             data.get("buffer", {}), cfg.buffer_size, brain.state_dim
         )
+        brain.env_steps = int(data.get("env_steps", brain.buffer.size))
         brain.frames = deque(
             (np.asarray(f, dtype=np.float32) for f in data.get("frames", ())),
             maxlen=cfg.frame_stack,

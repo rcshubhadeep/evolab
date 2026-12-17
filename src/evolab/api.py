@@ -66,12 +66,13 @@ def _default_selected(world: World) -> int | None:
 class Lab:
     def __init__(
         self,
-        device: str = "cpu",
+        device: str = "auto",
         brains: dict[str, type[CustomBrain]] | None = None,
         preset_dirs: list[Path | str] | None = None,
     ):
         self.brains = brains
         self.presets = load_catalog(preset_dirs)
+        self._presets_payload = [p.model_dump() for p in self.presets.list()]
         self.world = World(device=device, brains=brains)
         self.speed = 1
         self.paused = False
@@ -153,6 +154,7 @@ class Lab:
                 return {"report": world.report(requested)}
             case "register_preset":
                 self.presets.register(cmd.preset_data)
+                self._presets_payload = [p.model_dump() for p in self.presets.list()]
 
     def frame(self):
         state = self.world.state
@@ -173,7 +175,7 @@ class Lab:
             "night": self.world.night,
             "capacity": CAP,
             "settings": state.settings.model_dump(),
-            "presets": [p.model_dump() for p in self.presets.list()],
+            "presets": self._presets_payload,
             "registered_brains": sorted(self.world.brains),
             "metrics": self.world.metrics(),
             "food": [f.pos for f in state.food],
@@ -196,7 +198,7 @@ class Lab:
 
 
 def create_app(
-    device: str = "cpu",
+    device: str = "auto",
     brains: dict[str, type[CustomBrain]] | None = None,
     preset_dirs: list[Path | str] | None = None,
 ):
