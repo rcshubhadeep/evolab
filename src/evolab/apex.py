@@ -6,15 +6,17 @@ import base64
 import math
 import zlib
 from collections import deque
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
 import torch.nn.functional as F
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from torch import nn
 
 from .brains import OUTPUTS
+
+ApexArch = Literal["mlp", "resnet", "transformer"]
 
 LOG_STD_MIN = -5.0
 LOG_STD_MAX = 2.0
@@ -61,15 +63,35 @@ APEX_GUIDES: dict[str, dict[str, str]] = {
         "effect": "0 disables the solo Deep-RL creature; 1 spawns a single persistent SAC mind that respawns across episodes keeping its weights and replay buffer.",
         "selection": "Runs continuous single-agent RL across episodes rather than population evolution.",
     },
+    "arch": {
+        "label": "Network backbone",
+        "effect": "Backbone architecture for the solo SAC brain: mlp (LayerNorm MLP), resnet (SimBa/BroNet Pre-Norm residual blocks), or transformer (Modality + Temporal QK-Norm attention + residual FFN).",
+        "selection": "ResNet and Transformer backbones scale cleanly to ~1M+ parameters without plasticity collapse and expose live modality attention focus.",
+    },
+    "d_model": {
+        "label": "Model width (d_model)",
+        "effect": "Latent embedding width (64 to 512) for ResNet and Transformer backbones. Must be divisible by n_heads for Transformer.",
+        "selection": "Higher width increases representational capacity for multi-modality tactics (predators, rocks, pouch, seasons).",
+    },
+    "n_heads": {
+        "label": "Attention heads",
+        "effect": "Number of parallel multi-head QK-Norm self-attention heads (2 to 8) in each Transformer block.",
+        "selection": "Multiple heads let the brain simultaneously track threats, cover, food motion and storage state.",
+    },
+    "n_layers": {
+        "label": "Backbone depth",
+        "effect": "Number of Pre-Norm residual blocks (ResNet) or attention+FFN blocks (Transformer), from 1 to 6.",
+        "selection": "Deeper stacks support multi-step cross-modal reasoning without gradient degradation thanks to Pre-LayerNorm skip connections.",
+    },
     "hidden": {
-        "label": "Network layers",
-        "effect": "1 to 4 LayerNorm + SiLU hidden layers (16 to 512 units each) shared in shape by the actor and twin Q-critics.",
-        "selection": "Wider networks represent richer spatial and seasonal policies without metabolic tax when thinking and learning costs are zero.",
+        "label": "MLP hidden layers",
+        "effect": "1 to 4 LayerNorm + SiLU hidden layers (16 to 512 units each) used when arch is mlp.",
+        "selection": "Lightweight CPU-friendly baseline when arch is mlp.",
     },
     "frame_stack": {
         "label": "Frame stack",
-        "effect": "Number of consecutive sensor frames (1 to 8) concatenated into each state vector.",
-        "selection": "Stacking 3 to 4 frames lets the network infer moving prey velocity and day/night transitions directly.",
+        "effect": "Number of consecutive sensor frames (1 to 16) fed into the network (and tokenized over time by the Transformer).",
+        "selection": "Stacking 4 to 8 frames lets the brain perceive moving prey velocity, predator closing speed and day/night transitions.",
     },
     "buffer_size": {
         "label": "Replay capacity",
@@ -184,8 +206,12 @@ class ApexConfig(_Model):
     """Architecture and live RL hyperparameters for the solo Deep-RL (SAC) swimmer."""
 
     count: int = Field(default=0, ge=0, le=1)
+    arch: ApexArch = "mlp"
+    d_model: int = Field(default=192, ge=64, le=512)
+    n_heads: int = Field(default=4, ge=2, le=8)
+    n_layers: int = Field(default=2, ge=1, le=6)
     hidden: list[int] = Field(default_factory=lambda: [128, 128])
-    frame_stack: int = Field(default=4, ge=1, le=8)
+    frame_stack: int = Field(default=4, ge=1, le=16)
     buffer_size: int = Field(default=50000, ge=1000, le=200000)
     lr: float = Field(default=3e-4, gt=0.0, le=1e-2)
     gamma: float = Field(default=0.99, ge=0.5, le=0.999)
@@ -208,6 +234,14 @@ class ApexConfig(_Model):
             raise ValueError("Each Apex hidden layer width must be an integer between 16 and 512")
         return list(value)
 
+    @model_validator(mode="after")
+    def check_heads(self) -> ApexConfig:
+        if self.arch == "transformer" and self.d_model % self.n_heads != 0:
+            raise ValueError(
+                f"d_model ({self.d_model}) must be divisible by n_heads ({self.n_heads})"
+            )
+        return self
+
 
 def _init_orthogonal(lin: nn.Linear, rng: np.random.Generator | None, gain: float) -> None:
     if rng is None:
@@ -224,7 +258,234 @@ def _init_orthogonal(lin: nn.Linear, rng: np.random.Generator | None, gain: floa
         q = q.T
     with torch.no_grad():
         lin.weight.copy_(torch.from_numpy((q * gain).astype(np.float32)))
-        lin.bias.zero_()
+        if lin.bias is not None:
+            lin.bias.zero_()
+
+
+def _init_param_normal(param: nn.Parameter, rng: np.random.Generator | None, std: float = 0.02):
+    if rng is None:
+        return
+    arr = rng.normal(0.0, std, size=tuple(param.shape)).astype(np.float32)
+    with torch.no_grad():
+        param.copy_(torch.from_numpy(arr))
+
+
+class RunningObsNorm:
+    """Welford running per-channel normalization shared across stacked frames."""
+
+    def __init__(self, obs_dim: int):
+        self.obs_dim = int(obs_dim)
+        self.count = 0.0
+        self.mean = np.zeros(self.obs_dim, dtype=np.float64)
+        self.m2 = np.ones(self.obs_dim, dtype=np.float64)
+
+    def update(self, obs_frame: np.ndarray) -> None:
+        x = np.asarray(obs_frame, dtype=np.float64)
+        self.count += 1.0
+        delta = x - self.mean
+        self.mean += delta / self.count
+        self.m2 += delta * (x - self.mean)
+
+    def normalize_tensor(self, stacked: torch.Tensor, frame_stack: int) -> torch.Tensor:
+        if self.count < 16.0:
+            return stacked
+        std = np.sqrt(self.m2 / max(1.0, self.count)) + 1e-4
+        mean_t = torch.as_tensor(self.mean, dtype=torch.float32, device=stacked.device)
+        std_t = torch.as_tensor(std, dtype=torch.float32, device=stacked.device)
+        b = stacked.shape[0]
+        view = stacked.view(b, frame_stack, self.obs_dim)
+        normed = torch.clamp((view - mean_t) / std_t, -5.0, 5.0)
+        return normed.reshape(b, frame_stack * self.obs_dim)
+
+    def to_state(self) -> dict[str, Any]:
+        return {
+            "count": self.count,
+            "mean": self.mean.tolist(),
+            "m2": self.m2.tolist(),
+        }
+
+    def load_state(self, data: dict[str, Any] | None) -> None:
+        if not data:
+            return
+        self.count = float(data.get("count", 0.0))
+        mean = data.get("mean")
+        m2 = data.get("m2")
+        if mean is not None and len(mean) == self.obs_dim:
+            self.mean = np.asarray(mean, dtype=np.float64)
+        if m2 is not None and len(m2) == self.obs_dim:
+            self.m2 = np.asarray(m2, dtype=np.float64)
+
+
+class PreNormResBlock(nn.Module):
+    """SimBa / BroNet-style Pre-LayerNorm inverted-bottleneck residual block."""
+
+    def __init__(
+        self, d_model: int, mult: int = 2, rng: np.random.Generator | None = None
+    ):
+        super().__init__()
+        inner = d_model * mult
+        self.norm = nn.LayerNorm(d_model)
+        self.fc1 = nn.Linear(d_model, inner)
+        self.fc2 = nn.Linear(inner, d_model)
+        _init_orthogonal(self.fc1, rng, math.sqrt(2.0))
+        _init_orthogonal(self.fc2, rng, 0.5)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.fc2(F.silu(self.fc1(self.norm(x))))
+
+
+class ResNetEncoder(nn.Module):
+    """Pre-Norm Residual MLP encoder for high-capacity continuous-control SAC."""
+
+    def __init__(
+        self,
+        state_dim: int,
+        d_model: int,
+        n_layers: int,
+        rng: np.random.Generator | None = None,
+    ):
+        super().__init__()
+        self.in_proj = nn.Linear(state_dim, d_model)
+        _init_orthogonal(self.in_proj, rng, math.sqrt(2.0))
+        self.blocks = nn.ModuleList(
+            [PreNormResBlock(d_model, mult=2, rng=rng) for _ in range(n_layers)]
+        )
+        self.final_norm = nn.LayerNorm(d_model)
+
+    def forward(self, state: torch.Tensor, return_attn: bool = False):
+        h = self.in_proj(state)
+        for blk in self.blocks:
+            h = blk(h)
+        out = self.final_norm(h)
+        return (out, None) if return_attn else out
+
+
+class QKAttentionBlock(nn.Module):
+    """Pre-Norm Multi-Head Self-Attention with QK-Norm + Residual FFN."""
+
+    def __init__(
+        self,
+        d_model: int,
+        n_heads: int,
+        rng: np.random.Generator | None = None,
+    ):
+        super().__init__()
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+        self.norm1 = nn.LayerNorm(d_model)
+        self.qkv = nn.Linear(d_model, 3 * d_model)
+        self.proj = nn.Linear(d_model, d_model)
+        self.q_norm = nn.LayerNorm(self.head_dim)
+        self.k_norm = nn.LayerNorm(self.head_dim)
+        _init_orthogonal(self.qkv, rng, 1.0)
+        _init_orthogonal(self.proj, rng, 0.5)
+        self.ffn = PreNormResBlock(d_model, mult=2, rng=rng)
+
+    def forward(self, x: torch.Tensor, return_weights: bool = False):
+        b, seq, d = x.shape
+        h = self.norm1(x)
+        qkv = self.qkv(h).view(b, seq, 3, self.n_heads, self.head_dim)
+        q, k, v = qkv.unbind(dim=2)
+        q = self.q_norm(q).transpose(1, 2)  # (B, H, S, Dh)
+        k = self.k_norm(k).transpose(1, 2)
+        v = v.transpose(1, 2)
+
+        if return_weights:
+            scale = 1.0 / math.sqrt(self.head_dim)
+            scores = torch.matmul(q, k.transpose(-2, -1)) * scale
+            attn = F.softmax(scores, dim=-1)
+            ctx = torch.matmul(attn, v)
+        else:
+            attn = None
+            ctx = F.scaled_dot_product_attention(q, k, v)
+
+        ctx = ctx.transpose(1, 2).contiguous().view(b, seq, d)
+        x = x + self.proj(ctx)
+        x = self.ffn(x)
+        return (x, attn) if return_weights else x
+
+
+class ModalityTemporalTransformer(nn.Module):
+    """Joint Modality + Temporal Transformer encoder with live modality attention focus."""
+
+    def __init__(
+        self,
+        *,
+        obs_dim: int,
+        frame_stack: int,
+        modalities: list[tuple[str, list[int]]],
+        d_model: int,
+        n_heads: int,
+        n_layers: int,
+        rng: np.random.Generator | None = None,
+    ):
+        super().__init__()
+        self.obs_dim = obs_dim
+        self.frame_stack = frame_stack
+        self.modalities = [(name, list(idxs)) for name, idxs in modalities]
+        self.d_model = d_model
+
+        self.mod_projs = nn.ModuleList()
+        for _, idxs in self.modalities:
+            lin = nn.Linear(len(idxs) * frame_stack, d_model)
+            _init_orthogonal(lin, rng, math.sqrt(2.0))
+            self.mod_projs.append(lin)
+        self.mod_emb = nn.Parameter(torch.zeros(1, len(self.modalities), d_model))
+        _init_param_normal(self.mod_emb, rng, 0.02)
+
+        self.time_proj = nn.Linear(obs_dim, d_model)
+        _init_orthogonal(self.time_proj, rng, math.sqrt(2.0))
+        self.time_pos = nn.Parameter(torch.zeros(1, frame_stack, d_model))
+        _init_param_normal(self.time_pos, rng, 0.02)
+
+        self.cls_token = nn.Parameter(torch.zeros(1, 1, d_model))
+        _init_param_normal(self.cls_token, rng, 0.02)
+
+        self.blocks = nn.ModuleList(
+            [QKAttentionBlock(d_model, n_heads, rng=rng) for _ in range(n_layers)]
+        )
+        self.final_norm = nn.LayerNorm(d_model)
+
+    def forward(self, state: torch.Tensor, return_attn: bool = False):
+        b = state.shape[0]
+        seq = state.view(b, self.frame_stack, self.obs_dim)
+
+        # 1. Semantic modality tokens (each carries its T-frame trajectory).
+        mod_tokens = []
+        for idx, (_, cols) in enumerate(self.modalities):
+            chunk = seq[:, :, cols].reshape(b, self.frame_stack * len(cols))
+            mod_tokens.append(self.mod_projs[idx](chunk))
+        mod_seq = torch.stack(mod_tokens, dim=1) + self.mod_emb  # (B, M, D)
+
+        # 2. Temporal frame tokens (each carries one full simultaneous frame).
+        time_seq = self.time_proj(seq) + self.time_pos  # (B, T, D)
+
+        # 3. Prepend [CLS] readout token -> total sequence = 1 + M + T.
+        cls = self.cls_token.expand(b, -1, -1)
+        tokens = torch.cat([cls, mod_seq, time_seq], dim=1)
+
+        attn_weights = None
+        for li, blk in enumerate(self.blocks):
+            want = return_attn and li == len(self.blocks) - 1
+            if want:
+                tokens, attn_weights = blk(tokens, return_weights=True)
+            else:
+                tokens = blk(tokens, return_weights=False)
+
+        out = self.final_norm(tokens[:, 0])
+        if not return_attn:
+            return out
+
+        # Extract last-layer [CLS] attention over the M modality tokens (averaged across heads).
+        m_count = len(self.modalities)
+        cls_mod = attn_weights[0, :, 0, 1 : 1 + m_count].mean(dim=0)  # (M,)
+        cls_mod = cls_mod / (cls_mod.sum() + 1e-8)
+        focus = {
+            name: round(float(cls_mod[i].item()), 3)
+            for i, (name, _) in enumerate(self.modalities)
+        }
+        return out, focus
 
 
 def _build_trunk(
@@ -532,6 +793,11 @@ class ApexBrain:
         frame_stack: int,
         buffer_size: int,
         outputs: int = OUTPUTS,
+        arch: ApexArch = "mlp",
+        d_model: int = 192,
+        n_heads: int = 4,
+        n_layers: int = 2,
+        modalities: list[tuple[str, list[int]]] | None = None,
         lr: float = 3e-4,
         alpha: float = 0.2,
         device: str = "cpu",
@@ -539,33 +805,87 @@ class ApexBrain:
     ):
         self.inputs = int(inputs)
         self.outputs = int(outputs)
+        self.arch: ApexArch = arch
+        self.d_model = int(d_model)
+        self.n_heads = int(n_heads)
+        self.n_layers = int(n_layers)
         self.hidden = tuple(int(w) for w in hidden)
         self.activation = "silu"
         self.frame_stack = int(frame_stack)
         self.state_dim = self.inputs * self.frame_stack
+        self.modalities: list[tuple[str, list[int]]] = (
+            [(n, list(idx)) for n, idx in modalities]
+            if modalities
+            else [("Sensors", list(range(self.inputs)))]
+        )
         self.device = resolve_device(device)
         if self.device == "cpu" and torch.get_num_threads() > 1:
             torch.set_num_threads(1)
 
+        self.obs_norm = RunningObsNorm(self.inputs)
+
+        if self.arch == "transformer":
+            self.encoder: nn.Module | None = ModalityTemporalTransformer(
+                obs_dim=self.inputs,
+                frame_stack=self.frame_stack,
+                modalities=self.modalities,
+                d_model=self.d_model,
+                n_heads=self.n_heads,
+                n_layers=self.n_layers,
+                rng=rng,
+            ).to(self.device)
+            self.encoder_target: nn.Module | None = ModalityTemporalTransformer(
+                obs_dim=self.inputs,
+                frame_stack=self.frame_stack,
+                modalities=self.modalities,
+                d_model=self.d_model,
+                n_heads=self.n_heads,
+                n_layers=self.n_layers,
+            ).to(self.device)
+            self.encoder_target.load_state_dict(self.encoder.state_dict())
+            feat_dim = self.d_model
+            head_hidden = (self.d_model,)
+        elif self.arch == "resnet":
+            self.encoder = ResNetEncoder(
+                self.state_dim, self.d_model, self.n_layers, rng=rng
+            ).to(self.device)
+            self.encoder_target = ResNetEncoder(
+                self.state_dim, self.d_model, self.n_layers
+            ).to(self.device)
+            self.encoder_target.load_state_dict(self.encoder.state_dict())
+            feat_dim = self.d_model
+            head_hidden = (self.d_model,)
+        else:
+            self.encoder = None
+            self.encoder_target = None
+            feat_dim = self.state_dim
+            head_hidden = self.hidden
+
         self.actor = SquashedGaussianActor(
-            self.state_dim, self.hidden, action_dim=self.outputs, rng=rng
+            feat_dim, head_hidden, action_dim=self.outputs, rng=rng
         ).to(self.device)
-        self.q1 = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs, rng=rng).to(
-            self.device
-        )
-        self.q2 = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs, rng=rng).to(
-            self.device
-        )
-        self.q1_target = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs).to(
-            self.device
-        )
-        self.q2_target = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs).to(
-            self.device
-        )
+        self.q1 = QNetwork(feat_dim, head_hidden, action_dim=self.outputs, rng=rng).to(self.device)
+        self.q2 = QNetwork(feat_dim, head_hidden, action_dim=self.outputs, rng=rng).to(self.device)
+        self.q1_target = QNetwork(feat_dim, head_hidden, action_dim=self.outputs).to(self.device)
+        self.q2_target = QNetwork(feat_dim, head_hidden, action_dim=self.outputs).to(self.device)
         self.q1_target.load_state_dict(self.q1.state_dict())
         self.q2_target.load_state_dict(self.q2.state_dict())
-        self._q_params = [*self.q1.parameters(), *self.q2.parameters()]
-        self._q_target_params = [*self.q1_target.parameters(), *self.q2_target.parameters()]
+
+        self._q_head_params = [*self.q1.parameters(), *self.q2.parameters()]
+        self._q_params = (
+            [*self.encoder.parameters(), *self._q_head_params]
+            if self.encoder is not None
+            else list(self._q_head_params)
+        )
+        self._q_target_params = (
+            [
+                *self.encoder_target.parameters(),
+                *self.q1_target.parameters(),
+                *self.q2_target.parameters(),
+            ]
+            if self.encoder_target is not None
+            else [*self.q1_target.parameters(), *self.q2_target.parameters()]
+        )
         for p in self._q_target_params:
             p.requires_grad_(False)
 
@@ -578,8 +898,10 @@ class ApexBrain:
         self.target_entropy = -float(self.outputs)
 
         self._lr = float(lr)
-        self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=self._lr)
-        self.critic_opt = torch.optim.Adam(self._q_params, lr=self._lr)
+        opt_cls = torch.optim.AdamW if self.arch != "mlp" else torch.optim.Adam
+        opt_kw = {"weight_decay": 1e-4} if self.arch != "mlp" else {}
+        self.actor_opt = opt_cls(self.actor.parameters(), lr=self._lr, **opt_kw)
+        self.critic_opt = opt_cls(self._q_params, lr=self._lr, **opt_kw)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
         self.rnd_opt = torch.optim.Adam(self.rnd.predictor.parameters(), lr=self._lr)
 
@@ -620,6 +942,7 @@ class ApexBrain:
         self.last_alpha: float = init_alpha
         self.last_breakdown: dict[str, float] = {}
         self.last_rnd_loss: float | None = None
+        self.last_attention: dict[str, float] = {}
 
     @classmethod
     def create(
@@ -629,6 +952,7 @@ class ApexBrain:
         cfg: ApexConfig,
         device: str = "cpu",
         outputs: int = OUTPUTS,
+        modalities: list[tuple[str, list[int]]] | None = None,
     ) -> ApexBrain:
         return cls(
             inputs=inputs,
@@ -636,6 +960,11 @@ class ApexBrain:
             frame_stack=cfg.frame_stack,
             buffer_size=cfg.buffer_size,
             outputs=outputs,
+            arch=cfg.arch,
+            d_model=cfg.d_model,
+            n_heads=cfg.n_heads,
+            n_layers=cfg.n_layers,
+            modalities=modalities,
             lr=cfg.lr,
             alpha=cfg.alpha,
             device=device,
@@ -660,13 +989,30 @@ class ApexBrain:
         self.device = target
         if self.device == "cpu" and torch.get_num_threads() > 1:
             torch.set_num_threads(1)
+        if self.encoder is not None:
+            self.encoder.to(target)
+        if self.encoder_target is not None:
+            self.encoder_target.to(target)
         self.actor.to(target)
         self.q1.to(target)
         self.q2.to(target)
         self.q1_target.to(target)
         self.q2_target.to(target)
-        self._q_params = [*self.q1.parameters(), *self.q2.parameters()]
-        self._q_target_params = [*self.q1_target.parameters(), *self.q2_target.parameters()]
+        self._q_head_params = [*self.q1.parameters(), *self.q2.parameters()]
+        self._q_params = (
+            [*self.encoder.parameters(), *self._q_head_params]
+            if self.encoder is not None
+            else list(self._q_head_params)
+        )
+        self._q_target_params = (
+            [
+                *self.encoder_target.parameters(),
+                *self.q1_target.parameters(),
+                *self.q2_target.parameters(),
+            ]
+            if self.encoder_target is not None
+            else [*self.q1_target.parameters(), *self.q2_target.parameters()]
+        )
         self.rnd.to(target)
         saved_alpha_opt = _encode_opt_state(self.alpha_opt)
         self.log_alpha = self.log_alpha.detach().to(target).requires_grad_(True)
@@ -689,15 +1035,31 @@ class ApexBrain:
 
     @property
     def enabled_units(self) -> int:
-        return sum(self.hidden)
+        if self.arch == "mlp":
+            return sum(self.hidden)
+        return self.d_model * self.n_layers
 
     @property
     def total_weights(self) -> int:
-        return sum(
-            p.numel()
-            for mod in (self.actor, self.q1, self.q2)
-            for p in mod.parameters()
+        mods: list[nn.Module] = [self.actor, self.q1, self.q2]
+        if self.encoder is not None:
+            mods.append(self.encoder)
+        return sum(p.numel() for mod in mods for p in mod.parameters())
+
+    def _encode(
+        self, state: torch.Tensor, *, target: bool = False, return_attn: bool = False
+    ) -> tuple[torch.Tensor, dict[str, float] | None]:
+        normed = (
+            self.obs_norm.normalize_tensor(state, self.frame_stack)
+            if self.arch != "mlp"
+            else state
         )
+        enc = self.encoder_target if target else self.encoder
+        if enc is None:
+            return normed, None
+        if return_attn:
+            return enc(normed, return_attn=True)
+        return enc(normed, return_attn=False), None
 
     @property
     def plastic_weights(self) -> int:
@@ -828,16 +1190,19 @@ class ApexBrain:
         self.to(self.device)
         st = torch.as_tensor(state[None, :], dtype=torch.float32, device=self.device)
         with torch.no_grad():
+            feat, attn = self._encode(st, return_attn=(self.arch == "transformer"))
+            if attn is not None:
+                self.last_attention = attn
             if not deterministic and self.buffer.size < cfg.learning_starts:
                 action_np = rng.uniform(-1.0, 1.0, size=self.outputs).astype(np.float32)
                 act_t = torch.as_tensor(action_np[None, :], dtype=torch.float32, device=self.device)
-                q_val = torch.minimum(self.q1(st, act_t), self.q2(st, act_t)).item()
+                q_val = torch.minimum(self.q1(feat, act_t), self.q2(feat, act_t)).item()
             else:
                 eps_np = rng.standard_normal((1, self.outputs)).astype(np.float32)
                 eps = torch.as_tensor(eps_np, dtype=torch.float32, device=self.device)
-                sampled, log_prob, mean_action = self.actor.sample(st, noise=eps)
+                sampled, log_prob, mean_action = self.actor.sample(feat, noise=eps)
                 chosen = mean_action if deterministic else sampled
-                q_val = torch.minimum(self.q1(st, chosen), self.q2(st, chosen)).item()
+                q_val = torch.minimum(self.q1(feat, chosen), self.q2(feat, chosen)).item()
                 self.last_entropy = float((-log_prob).item())
                 action_np = chosen[0].cpu().numpy().astype(np.float32)
         self.last_q = round(float(q_val), 6)
@@ -868,6 +1233,8 @@ class ApexBrain:
         self.last_breakdown = breakdown
         self.episode_return += reward
         self.buffer.add(self.pending_state, self.pending_action, comps, next_state, done)
+        if self.arch != "mlp":
+            self.obs_norm.update(self.pending_state[-self.inputs :])
         self.env_steps += 1
         self.pending_state = None
         self.pending_action = None
@@ -892,20 +1259,23 @@ class ApexBrain:
                 else torch.tensor(cfg.alpha, dtype=torch.float32, device=self.device)
             )
 
-            # 1. Critic update (twin clipped Q-targets)
+            # 1. Critic + shared encoder update (twin clipped Q-targets)
             with torch.no_grad():
                 eps_next = torch.as_tensor(
                     rng.standard_normal((batch, self.outputs)).astype(np.float32),
                     device=self.device,
                 )
-                next_action, next_log_prob, _ = self.actor.sample(next_obs, noise=eps_next)
-                q1_next = self.q1_target(next_obs, next_action)
-                q2_next = self.q2_target(next_obs, next_action)
+                next_feat_pi, _ = self._encode(next_obs, target=False)
+                next_action, next_log_prob, _ = self.actor.sample(next_feat_pi, noise=eps_next)
+                next_feat_targ, _ = self._encode(next_obs, target=True)
+                q1_next = self.q1_target(next_feat_targ, next_action)
+                q2_next = self.q2_target(next_feat_targ, next_action)
                 min_q_next = torch.minimum(q1_next, q2_next) - alpha * next_log_prob
                 target_q = rewards + cfg.gamma * (1.0 - dones) * min_q_next
 
-            q1_pred = self.q1(obs, actions)
-            q2_pred = self.q2(obs, actions)
+            feat, _ = self._encode(obs, target=False)
+            q1_pred = self.q1(feat, actions)
+            q2_pred = self.q2(feat, actions)
             td_err = (target_q - 0.5 * (q1_pred + q2_pred)).detach().abs().mean()
             critic_loss = F.mse_loss(q1_pred, target_q) + F.mse_loss(q2_pred, target_q)
 
@@ -914,21 +1284,22 @@ class ApexBrain:
             nn.utils.clip_grad_norm_(self._q_params, GRAD_CLIP_NORM)
             self.critic_opt.step()
 
-            # 2. Actor update (reparameterization gradient through Q1 & Q2)
-            for p in self._q_params:
+            # 2. Actor update on detached encoder features (DrQ-v2 / TD-MPC2 stability)
+            feat_det = feat.detach()
+            for p in self._q_head_params:
                 p.requires_grad_(False)
             eps_pi = torch.as_tensor(
                 rng.standard_normal((batch, self.outputs)).astype(np.float32), device=self.device
             )
-            pi_action, log_prob, _ = self.actor.sample(obs, noise=eps_pi)
-            q_pi = torch.minimum(self.q1(obs, pi_action), self.q2(obs, pi_action))
+            pi_action, log_prob, _ = self.actor.sample(feat_det, noise=eps_pi)
+            q_pi = torch.minimum(self.q1(feat_det, pi_action), self.q2(feat_det, pi_action))
             actor_loss = (alpha * log_prob - q_pi).mean()
 
             self.actor_opt.zero_grad(set_to_none=True)
             actor_loss.backward()
             nn.utils.clip_grad_norm_(self.actor.parameters(), GRAD_CLIP_NORM)
             self.actor_opt.step()
-            for p in self._q_params:
+            for p in self._q_head_params:
                 p.requires_grad_(True)
 
             # 3. Auto-entropy temperature update
@@ -1001,6 +1372,11 @@ class ApexBrain:
         recent = self.episodes[-10:]
         return {
             "device": self.device,
+            "arch": self.arch,
+            "d_model": self.d_model,
+            "n_heads": self.n_heads,
+            "n_layers": self.n_layers,
+            "attention": dict(self.last_attention),
             "episode": self.episode,
             "episode_steps": max(0, tick - self.episode_start_tick),
             "episode_return": round(self.episode_return, 3),
@@ -1035,22 +1411,33 @@ class ApexBrain:
             "episodes": self.episodes[-200:],
         }
 
+    def arch_label(self) -> str:
+        if self.arch == "transformer":
+            return (
+                f"SAC Transformer {self.n_layers}L × {self.d_model}d × {self.n_heads}H "
+                f"(stack {self.frame_stack})"
+            )
+        if self.arch == "resnet":
+            return f"SAC ResNet {self.n_layers}B × {self.d_model}d (stack {self.frame_stack})"
+        return f"SAC MLP [{', '.join(map(str, self.hidden))}] ×3 · stack {self.frame_stack}"
+
     def inspect_dict(self, obs: np.ndarray, device: str = "cpu") -> dict[str, Any]:
         """Lightweight read-only actor/critic snapshot (no node-edge graph for large SAC nets)."""
         self.to(device)
         stacked = self.stack_obs(obs, mutate=False)
         st = torch.as_tensor(stacked[None, :], dtype=torch.float32, device=self.device)
         with torch.no_grad():
-            mu, _ = self.actor(st)
+            feat, _ = self._encode(st, return_attn=False)
+            mu, _ = self.actor(feat)
             mean_action = torch.tanh(mu)
-            q_val = torch.minimum(self.q1(st, mean_action), self.q2(st, mean_action)).item()
+            q_val = torch.minimum(self.q1(feat, mean_action), self.q2(feat, mean_action)).item()
 
         return {
             "inputs": [round(float(v), 3) for v in obs],
             "layers": [],
             "outputs": [round(float(v), 3) for v in mean_action[0].cpu().numpy()],
             "muted": [],
-            "activation": f"SAC [{', '.join(map(str, self.hidden))}] ×3 · stack {self.frame_stack}",
+            "activation": self.arch_label(),
             "connections": [],
             "value": round(float(q_val), 3),
             "params": self.total_weights,
@@ -1060,12 +1447,26 @@ class ApexBrain:
     def to_state(self) -> dict[str, Any]:
         return {
             "apex": True,
+            "arch": self.arch,
+            "d_model": self.d_model,
+            "n_heads": self.n_heads,
+            "n_layers": self.n_layers,
+            "modalities": [[name, idxs] for name, idxs in self.modalities],
+            "obs_norm": self.obs_norm.to_state(),
             "inputs": self.inputs,
             "outputs": self.outputs,
             "hidden": list(self.hidden),
             "frame_stack": self.frame_stack,
             "lr": self._lr,
             "log_alpha": float(self.log_alpha.detach().item()),
+            "encoder": (
+                None if self.encoder is None else _encode_state_dict(self.encoder.state_dict())
+            ),
+            "encoder_target": (
+                None
+                if self.encoder_target is None
+                else _encode_state_dict(self.encoder_target.state_dict())
+            ),
             "actor": _encode_state_dict(self.actor.state_dict()),
             "q1": _encode_state_dict(self.q1.state_dict()),
             "q2": _encode_state_dict(self.q2.state_dict()),
@@ -1109,6 +1510,7 @@ class ApexBrain:
             "last_alpha": self.last_alpha,
             "last_breakdown": dict(self.last_breakdown),
             "last_rnd_loss": self.last_rnd_loss,
+            "last_attention": dict(self.last_attention),
         }
 
     @classmethod
@@ -1119,26 +1521,57 @@ class ApexBrain:
         inputs: int,
         cfg: ApexConfig,
         outputs: int = OUTPUTS,
+        modalities: list[tuple[str, list[int]]] | None = None,
         device: str = "cpu",
     ) -> ApexBrain:
         if not data.get("apex"):
             raise ValueError("Invalid Apex brain state")
         hidden = tuple(cfg.hidden)
         saved_out = int(data.get("outputs", OUTPUTS))
-        if int(data["inputs"]) != inputs or tuple(data["hidden"]) != hidden or saved_out != outputs:
+        saved_arch = data.get("arch", "mlp")
+        if (
+            int(data["inputs"]) != inputs
+            or saved_out != outputs
+            or saved_arch != cfg.arch
+            or (saved_arch == "mlp" and tuple(data["hidden"]) != hidden)
+            or (
+                saved_arch != "mlp"
+                and (
+                    int(data.get("d_model", cfg.d_model)) != cfg.d_model
+                    or int(data.get("n_layers", cfg.n_layers)) != cfg.n_layers
+                )
+            )
+            or (saved_arch == "transformer" and int(data.get("n_heads", cfg.n_heads)) != cfg.n_heads)
+        ):
             raise ValueError("Apex brain dimensions do not match settings")
         if int(data["frame_stack"]) != cfg.frame_stack:
             raise ValueError("Apex frame_stack does not match settings")
+        saved_mods = data.get("modalities")
+        mod_list = (
+            [(str(n), [int(i) for i in idxs]) for n, idxs in saved_mods]
+            if saved_mods
+            else modalities
+        )
         brain = cls(
             inputs=inputs,
             hidden=hidden,
             frame_stack=cfg.frame_stack,
             buffer_size=cfg.buffer_size,
             outputs=outputs,
+            arch=cfg.arch,
+            d_model=cfg.d_model,
+            n_heads=cfg.n_heads,
+            n_layers=cfg.n_layers,
+            modalities=mod_list,
             lr=cfg.lr,
             alpha=math.exp(float(data.get("log_alpha", math.log(max(1e-4, cfg.alpha))))),
             device=device,
         )
+        brain.obs_norm.load_state(data.get("obs_norm"))
+        if brain.encoder is not None and data.get("encoder"):
+            brain.encoder.load_state_dict(_decode_state_dict(data["encoder"]))
+        if brain.encoder_target is not None and data.get("encoder_target"):
+            brain.encoder_target.load_state_dict(_decode_state_dict(data["encoder_target"]))
         brain.actor.load_state_dict(_decode_state_dict(data["actor"]))
         brain.q1.load_state_dict(_decode_state_dict(data["q1"]))
         brain.q2.load_state_dict(_decode_state_dict(data["q2"]))
@@ -1191,4 +1624,5 @@ class ApexBrain:
         brain.last_alpha = float(data.get("last_alpha", cfg.alpha))
         brain.last_breakdown = dict(data.get("last_breakdown", {}))
         brain.last_rnd_loss = data.get("last_rnd_loss")
+        brain.last_attention = dict(data.get("last_attention", {}))
         return brain

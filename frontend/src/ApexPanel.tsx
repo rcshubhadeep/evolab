@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import {
   send,
   type Abundance,
+  type ApexArch,
   type ApexConfig,
   type ApexRewardConfig,
   type ApexTelemetry,
@@ -74,12 +75,26 @@ const REWARD_KNOBS: {
   },
 ];
 
-const ARCH_PRESETS: { label: string; hidden: number[] }[] = [
-  { label: "64×64", hidden: [64, 64] },
-  { label: "128×128", hidden: [128, 128] },
-  { label: "256×256", hidden: [256, 256] },
-  { label: "256×128×64", hidden: [256, 128, 64] },
+const BACKBONES: { value: ApexArch; label: string }[] = [
+  { value: "transformer", label: "Transformer" },
+  { value: "resnet", label: "ResNet" },
+  { value: "mlp", label: "MLP" },
 ];
+
+const D_MODELS = [128, 192, 256, 384, 512];
+const HEAD_OPTIONS = [2, 4, 8];
+
+const MODALITY_COLORS: Record<string, string> = {
+  Predators: "#d94862",
+  Poison: "#e06d88",
+  Rocks: "#6b7f96",
+  Algae: "#2e8b57",
+  Spores: "#c4841d",
+  Pouch: "#246b94",
+  Body: "#6243c2",
+  Memory: "#0d7c58",
+  Signs: "#4a77b5",
+};
 
 const ABUNDANCES: { value: Abundance; label: string }[] = [
   { value: "lean", label: "Lean" },
@@ -131,6 +146,10 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
   const cfg: ApexConfig = frame.settings.apex;
   const rw = cfg.rewards;
   const [archOpen, setArchOpen] = useState(false);
+  const [draftArch, setDraftArch] = useState<ApexArch>(cfg.arch);
+  const [draftDModel, setDraftDModel] = useState<number>(cfg.d_model);
+  const [draftHeads, setDraftHeads] = useState<number>(cfg.n_heads);
+  const [draftLayers, setDraftLayers] = useState<number>(cfg.n_layers);
   const [draftHidden, setDraftHidden] = useState<number[]>(cfg.hidden);
   const [draftStack, setDraftStack] = useState<number>(cfg.frame_stack);
   const [draftBuffer, setDraftBuffer] = useState<number>(cfg.buffer_size);
@@ -337,6 +356,10 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
         type="button"
         className="start-counts apex-arch-toggle"
         onClick={() => {
+          setDraftArch(cfg.arch);
+          setDraftDModel(cfg.d_model);
+          setDraftHeads(cfg.n_heads);
+          setDraftLayers(cfg.n_layers);
           setDraftHidden(cfg.hidden);
           setDraftStack(cfg.frame_stack);
           setDraftBuffer(cfg.buffer_size);
@@ -345,30 +368,103 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
           setArchOpen(!archOpen);
         }}
       >
-        Arena &amp; SAC Setup
+        Arena &amp; Backbone
         <b>
-          [{cfg.hidden.join("×")}] · {frame.settings.predators}P · {frame.settings.storage_cap}S
+          {cfg.arch === "transformer"
+            ? `Attn ${cfg.n_layers}L×${cfg.d_model}`
+            : cfg.arch === "resnet"
+              ? `Res ${cfg.n_layers}B×${cfg.d_model}`
+              : `MLP ${cfg.hidden.join("×")}`}
         </b>
       </button>
 
       {archOpen && (
         <div className="apex-arch-box">
           <div className="apex-arch-chips">
-            {ARCH_PRESETS.map((p) => {
-              const active =
-                JSON.stringify(p.hidden) === JSON.stringify(draftHidden);
-              return (
-                <button
-                  type="button"
-                  key={p.label}
-                  aria-pressed={active}
-                  onClick={() => setDraftHidden(p.hidden)}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
+            {BACKBONES.map((b) => (
+              <button
+                type="button"
+                key={b.value}
+                aria-pressed={draftArch === b.value}
+                onClick={() => setDraftArch(b.value)}
+              >
+                {b.label}
+              </button>
+            ))}
           </div>
+
+          {draftArch === "mlp" ? (
+            <div className="apex-arch-chips">
+              {[
+                { label: "64×64", hidden: [64, 64] },
+                { label: "128×128", hidden: [128, 128] },
+                { label: "256×256", hidden: [256, 256] },
+              ].map((p) => {
+                const active =
+                  JSON.stringify(p.hidden) === JSON.stringify(draftHidden);
+                return (
+                  <button
+                    type="button"
+                    key={p.label}
+                    aria-pressed={active}
+                    onClick={() => setDraftHidden(p.hidden)}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <>
+              <label className="row">
+                <span>Width (d_model)</span>
+                <span className="spacer" />
+                <select
+                  value={draftDModel}
+                  onChange={(e) => setDraftDModel(Number(e.target.value))}
+                >
+                  {D_MODELS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="row">
+                <span>{draftArch === "transformer" ? "Attn layers" : "Res blocks"}</span>
+                <span className="spacer" />
+                <input
+                  type="number"
+                  min={1}
+                  max={6}
+                  value={draftLayers}
+                  onChange={(e) =>
+                    setDraftLayers(
+                      Math.max(1, Math.min(6, Number(e.target.value) || 1)),
+                    )
+                  }
+                />
+              </label>
+              {draftArch === "transformer" && (
+                <label className="row">
+                  <span>Heads</span>
+                  <span className="spacer" />
+                  <select
+                    value={draftHeads}
+                    onChange={(e) => setDraftHeads(Number(e.target.value))}
+                  >
+                    {HEAD_OPTIONS.filter((h) => draftDModel % h === 0).map(
+                      (h) => (
+                        <option key={h} value={h}>
+                          {h} heads
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
           <label className="row">
             <span>Predators</span>
             <span className="spacer" />
@@ -405,11 +501,11 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
             <input
               type="number"
               min={1}
-              max={8}
+              max={16}
               value={draftStack}
               onChange={(e) =>
                 setDraftStack(
-                  Math.max(1, Math.min(8, Number(e.target.value) || 1)),
+                  Math.max(1, Math.min(16, Number(e.target.value) || 1)),
                 )
               }
             />
@@ -434,11 +530,16 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
             type="button"
             className="primary"
             onClick={() => {
+              const safeHeads = draftDModel % draftHeads === 0 ? draftHeads : 4;
               send("reset", {
                 changes: {
                   predators: draftPredators,
                   storage_cap: draftStorage,
                   apex: {
+                    arch: draftArch,
+                    d_model: draftDModel,
+                    n_heads: safeHeads,
+                    n_layers: draftLayers,
                     hidden: draftHidden,
                     frame_stack: draftStack,
                     buffer_size: draftBuffer,
@@ -509,6 +610,7 @@ export function ApexTelemetryPanel({
           >
             {apex.device.toUpperCase()}
           </span>
+          <span className="device-badge">{apex.arch.toUpperCase()}</span>
           <span className="spacer" />
           <b>
             {apex.buffer_size.toLocaleString()} /{" "}
@@ -519,6 +621,36 @@ export function ApexTelemetryPanel({
           <i style={{ width: `${fillPct}%` }} />
         </div>
       </div>
+
+      {apex.arch === "transformer" && Object.keys(apex.attention || {}).length > 0 && (
+        <div className="apex-attn">
+          <div className="row">
+            <span>Attention focus</span>
+            <span className="spacer" />
+            <small>
+              {apex.n_layers}L × {apex.d_model}d × {apex.n_heads}H
+            </small>
+          </div>
+          <div className="apex-attn-rows">
+            {Object.entries(apex.attention)
+              .sort((a, b) => b[1] - a[1])
+              .map(([name, weight]) => (
+                <div key={name} className="apex-attn-row">
+                  <span>{name}</span>
+                  <div className="apex-attn-track">
+                    <i
+                      style={{
+                        width: `${Math.min(100, weight * 100)}%`,
+                        background: MODALITY_COLORS[name] ?? "#0d7c58",
+                      }}
+                    />
+                  </div>
+                  <b>{Math.round(weight * 100)}%</b>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       <div className="apex-stats">
         <span>

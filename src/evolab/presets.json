@@ -93,6 +93,6 @@
     "id": "arena",
     "name": "Apex Arena · Solo Deep RL",
     "mode": "hard",
-    "summary": "One persistent SAC mind ([128, 128] + replay buffer) navigating islands, shifting seasons, poison, moving food and day/night with live reward knobs."
+    "summary": "One persistent SAC Transformer (~800k params, Modality + Temporal attention) facing predators, islands, shifting seasons, poison, moving food and a 4-slot storage pouch."
   }
 ]

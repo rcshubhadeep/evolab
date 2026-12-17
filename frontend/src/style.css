@@ -2313,8 +2313,9 @@ dialog.presets-modal {
   gap: 7px;
   font-size: 12px;
 }
-.apex-arch-box input[type="number"] {
-  width: 84px;
+.apex-arch-box input[type="number"],
+.apex-arch-box select {
+  width: 92px;
   padding: 3px 6px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2460,6 +2461,41 @@ dialog.presets-modal {
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--well);
+}
+.apex-attn {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.apex-attn-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.apex-attn-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 30px;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+}
+.apex-attn-row b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.apex-attn-track {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--well);
+  overflow: hidden;
+}
+.apex-attn-track i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
 }
 .predator-key {
   color: #ff4567;

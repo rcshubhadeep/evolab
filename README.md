@@ -236,9 +236,13 @@ uv run evolab inspect --load apex-end.json --report
 ## Solo Deep-RL Arena (`arena`)
 
 **Apex Arena · Solo Deep RL** (`--preset arena`, under **Hard mode**) runs one
-persistent PyTorch **Soft Actor-Critic (SAC)** mind (`[128, 128]` LayerNorm +
-SiLU actor & twin critics, 4-frame sensor stack, component replay buffer) in an
-island + seasonal arena with:
+persistent PyTorch **Soft Actor-Critic (SAC)** mind with three selectable
+backbones via `apex.arch` — **Modality + Temporal Attention Transformer**
+(default: Pre-LN + QK-Norm, `2L × 192d × 4H`, 6-frame stack, critic-driven
+shared encoder + EMA target + AdamW + live per-modality **Attention Focus**
+readout), **Pre-Norm ResNet** (`resnet`, SimBa/BroNet residual blocks), or
+baseline **LayerNorm + SiLU MLP** (`mlp`) — paired with a component replay
+buffer in an island + seasonal arena with:
 
 - **Patrolling/chasing predators** with rock-occluded line of sight (`predators = 2`, 3 directional predator sensors; ducking behind rocks breaks lock).
 - **Food storage pouch** (`storage_cap = 4`, 5 continuous actions: `turn`, `thrust`, `eat`, `store`, `eat_stored`). Storing poison does not hurt until eaten from the pouch, and eating edible food when full yields zero reward so non-eating emerges naturally.

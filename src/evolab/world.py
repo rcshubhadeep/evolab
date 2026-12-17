@@ -222,6 +222,36 @@ class Settings(Model):
             + int(self.storage_cap > 0)
         )
 
+    @property
+    def modality_slices(self) -> list[tuple[str, list[int]]]:
+        """Exact semantic channel groups matching World.observe() order."""
+        groups: list[tuple[str, list[int]]] = [
+            ("Algae", [0, 1, 2]),
+            ("Body", [3, 4, 5]),
+        ]
+        idx = 6
+        if self.environment not in ("pond", "veil"):
+            groups.append(("Spores", [idx, idx + 1, idx + 2]))
+            idx += 3
+        if self.environment in ("archipelago", "arena"):
+            groups.append(("Rocks", [idx, idx + 1, idx + 2]))
+            idx += 3
+        if self.poison_rate and self.environment != "veil":
+            groups.append(("Poison", [idx, idx + 1, idx + 2]))
+            idx += 3
+        if self.memory:
+            groups.append(("Memory", [idx, idx + 1, idx + 2]))
+            idx += 3
+        if self.predators:
+            groups.append(("Predators", [idx, idx + 1, idx + 2]))
+            idx += 3
+        if self.storage_cap:
+            groups.append(("Pouch", [idx]))
+            idx += 1
+        if self.signs:
+            groups.append(("Signs", list(range(idx, idx + self.signs))))
+        return groups
+
     def scaled(self) -> Settings:
         "Start one of each built-in design at ten times its current layer widths."
         if self.signs == 30:
@@ -331,6 +361,10 @@ class Settings(Model):
             if isinstance(value, bool):
                 setting = str(value).lower()
                 limits = "true or false"
+            elif isinstance(value, str):
+                options = " or ".join(schema.get("enum", ()))
+                setting = value
+                limits = options or "string"
             elif isinstance(value, list):
                 setting = str(value)
                 limits = "1 to 4 layers of 16 to 512 units"
@@ -563,11 +597,18 @@ class State(Model):
                         inputs=self.settings.inputs,
                         cfg=acfg,
                         outputs=self.settings.apex_actions,
+                        modalities=self.settings.modality_slices,
                     )
                 elif not isinstance(s.brain, ApexBrain) or (
                     s.brain.inputs != self.settings.inputs
                     or s.brain.outputs != self.settings.apex_actions
-                    or s.brain.hidden != tuple(acfg.hidden)
+                    or s.brain.arch != acfg.arch
+                    or (acfg.arch == "mlp" and s.brain.hidden != tuple(acfg.hidden))
+                    or (
+                        acfg.arch != "mlp"
+                        and (s.brain.d_model != acfg.d_model or s.brain.n_layers != acfg.n_layers)
+                    )
+                    or (acfg.arch == "transformer" and s.brain.n_heads != acfg.n_heads)
                     or s.brain.frame_stack != acfg.frame_stack
                 ):
                     raise ValueError("Invalid Apex brain for settings")
@@ -770,7 +811,16 @@ class World:
             raise ValueError("Reset to change the initial conditions")
         if any(
             getattr(updated.apex, key) != getattr(old.apex, key)
-            for key in ("count", "hidden", "frame_stack", "buffer_size")
+            for key in (
+                "count",
+                "arch",
+                "hidden",
+                "d_model",
+                "n_heads",
+                "n_layers",
+                "frame_stack",
+                "buffer_size",
+            )
         ):
             raise ValueError("Reset to change Apex network architecture or buffer size")
         state.settings = updated
@@ -831,7 +881,12 @@ class World:
             return HybridBrain.create(self.rng, cfg.inputs, cfg.hybrid, outputs=cfg.outputs)
         if kind == "apex":
             return ApexBrain.create(
-                self.rng, cfg.inputs, cfg.apex, device=self.device, outputs=cfg.apex_actions
+                self.rng,
+                cfg.inputs,
+                cfg.apex,
+                device=self.device,
+                outputs=cfg.apex_actions,
+                modalities=cfg.modality_slices,
             )
         if kind in cfg.custom:
             c_cfg = cfg.custom[kind]
@@ -1593,10 +1648,23 @@ class World:
             active_terms.append(f"− {rw.effort_penalty:g} e_act")
         reward_expr = "r = " + (" ".join(active_terms) if active_terms else "0 (all knobs off)")
 
+        if brain.arch == "transformer":
+            enc_line = (
+                f"z = Transformer([CLS], {len(brain.modalities)} modalities, {brain.frame_stack} frames)  "
+                f"(QK-Norm · Pre-LN · {brain.n_layers}L×{brain.d_model}d×{brain.n_heads}H)"
+            )
+        elif brain.arch == "resnet":
+            enc_line = (
+                f"z = ResNet(RSNorm(s_t))  "
+                f"(Pre-LN residual · {brain.n_layers}B×{brain.d_model}d)"
+            )
+        else:
+            enc_line = f"z = MLP(s_t)  (LayerNorm + SiLU · {list(brain.hidden)})"
+
         decision_lines = [
             f"s_t = stack(o_{{t-{brain.frame_stack - 1}}}, …, o_t)  ({brain.state_dim} dims)",
-            "μ, log σ = π_θ(s_t)  (LayerNorm + SiLU)",
-            "a = tanh(μ + σ ⊙ ε),  Q(s, a) = min(Q₁, Q₂)",
+            enc_line,
+            "μ, log σ = π_θ(z_det),  a = tanh(μ + σ ⊙ ε),  Q = min(Q₁(z, a), Q₂(z, a))",
         ]
         learning_lines = [
             reward_expr,
@@ -1678,10 +1746,7 @@ class World:
             },
         }
         terms.update(shared_terms)
-        arch = (
-            f"SAC {brain.state_dim} → {' → '.join(map(str, brain.hidden))} → {brain.outputs} "
-            f"(×3 nets, stack {brain.frame_stack})"
-        )
+        arch = f"{brain.arch_label()} → {brain.outputs} actions"
         return {
             "summary": {
                 "id": swimmer.id,

@@ -116,8 +116,14 @@ export type ApexRewardConfig = {
   effort_penalty: number;
 };
 
+export type ApexArch = "mlp" | "resnet" | "transformer";
+
 export type ApexConfig = {
   count: number;
+  arch: ApexArch;
+  d_model: number;
+  n_heads: number;
+  n_layers: number;
   hidden: number[];
   frame_stack: number;
   buffer_size: number;
@@ -158,6 +164,11 @@ export type ApexEpisode = {
 
 export type ApexTelemetry = {
   device: string;
+  arch: ApexArch;
+  d_model: number;
+  n_heads: number;
+  n_layers: number;
+  attention: Record<string, number>;
   episode: number;
   episode_steps: number;
   episode_return: number;

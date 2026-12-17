@@ -51,7 +51,7 @@ WebSocket frames (`frame["presets"]`), and the Python helpers
 | `night-reef` | [Night Reef](../configs/night-reef.json) | `archipelago` | Archipelago with 15% poison, 200-step day/night cycles and 16-unit ReLU brains at full costs. |
 | `signals-10x` | [Seasonal Lagoon · 10× Signals](../configs/signals-10x.json) | `seasonal` | Four founders with 80-unit layers and 30 free signs plus silence at standard costs. |
 | `veil-10x` | [Veil Basin · 10×](../configs/veil-10x.json) | `veil` | Four founders, 80+40 pathways, hidden toxic bloom and 30 signs at full costs and update rates. |
-| `arena` | [Apex Arena · Solo Deep RL](../configs/arena.json) | `arena` | One persistent SAC mind (`[128, 128]` + replay buffer), 2 line-of-sight predators, 4-slot food storage pouch (5 actions), 3-stop `abundance` supply, live zero-gated reward knobs and `respawn_mutation`. |
+| `arena` | [Apex Arena · Solo Deep RL](../configs/arena.json) | `arena` | One persistent SAC mind with selectable `transformer` (default `2L × 192d × 4H`, QK-Norm + live Attention Focus), `resnet`, or `mlp` backbone, 2 line-of-sight predators, 4-slot food storage pouch (5 actions), 3-stop `abundance` supply, live zero-gated reward knobs and `respawn_mutation`. |
 
 ### Adding your own presets without writing code
 

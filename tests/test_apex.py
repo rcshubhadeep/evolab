@@ -520,3 +520,65 @@ def test_full_three_way_arena_parity(tmp_path, monkeypatch, capsys):
     assert len(ws_frame["predators"]) == len(py_snap["predators"]) == 2
     assert ws_frame["settings"]["abundance"] == "lean"
     assert ws_frame["settings"]["storage_cap"] == 4
+
+
+@pytest.mark.parametrize("arch", ["resnet", "transformer"])
+def test_resnet_and_transformer_backbones_train_attend_and_replay(arch):
+    settings = preset_settings(
+        "arena",
+        changes={
+            "seed": 31,
+            "apex": {
+                "arch": arch,
+                "d_model": 128,
+                "n_heads": 4,
+                "n_layers": 2,
+                "frame_stack": 4,
+                "learning_starts": 32,
+                "batch_size": 32,
+                "train_every": 2,
+                "updates_per_step": 1,
+            },
+        },
+    )
+    world = World(settings)
+    brain: ApexBrain = world.state.swimmers[0].brain
+    assert brain.arch == arch
+    assert brain.total_weights > 150_000
+
+    world.run(42)
+    assert brain.updates > 0
+    assert brain.obs_norm.count >= 40
+    assert brain.last_critic_loss is not None and brain.last_actor_loss is not None
+
+    telemetry = world.apex_telemetry()
+    assert telemetry is not None and telemetry["arch"] == arch
+    if arch == "transformer":
+        attn = telemetry["attention"]
+        assert set(attn) == {
+            "Algae",
+            "Body",
+            "Spores",
+            "Rocks",
+            "Poison",
+            "Memory",
+            "Predators",
+            "Pouch",
+        }
+        assert sum(attn.values()) == pytest.approx(1.0, abs=0.02)
+
+    # Structural backbone fields require reset, not live configure.
+    for bad in ({"arch": "mlp"}, {"d_model": 256}, {"n_layers": 3}):
+        with pytest.raises(ValueError, match="Reset"):
+            world.configure({"apex": bad})
+
+    # Mid-training snapshot save/restore must replay identically.
+    snap = world.snapshot()
+    restored = World.restore(json.loads(json.dumps(snap)))
+    assert world.run(10) == restored.run(10)
+    assert world.snapshot() == restored.snapshot()
+
+
+def test_transformer_validates_head_divisibility():
+    with pytest.raises(ValueError, match="divisible"):
+        preset_settings("arena", changes={"apex": {"arch": "transformer", "d_model": 100, "n_heads": 8}})
