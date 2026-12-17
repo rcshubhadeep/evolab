@@ -128,7 +128,7 @@ const mixedLabels = [
   "Rock R",
 ];
 import { sign } from "./Signals";
-const outputs = ["Turn", "Thrust", "Eat"];
+const outputs = ["Turn", "Thrust", "Eat", "Store", "Eat pouch"];
 
 function NetworkMap({
   brain: b,
@@ -199,6 +199,8 @@ function NetworkMap({
         ? ["Last", "Prev", "Time"]
         : ["Mem L", "Mem F", "Mem R"]
       : []),
+    ...(settings.predators > 0 ? ["Pred L", "Pred F", "Pred R"] : []),
+    ...(settings.storage_cap > 0 ? ["Pouch"] : []),
     ...Array.from({ length: settings.signs }, (_, i) => "Sign " + (i + 1)),
   ];
 
@@ -507,6 +509,21 @@ export function Inspector({ frame: f }: { frame: Frame }) {
                   {f.metrics.mean_spread}°
                 </small>
               )}
+            </div>
+          )}
+          {f.settings.storage_cap > 0 && (
+            <div className="vision">
+              <span>
+                Storage pouch{" "}
+                <b>
+                  {s.pouch?.length ?? 0} / {f.settings.storage_cap}
+                </b>
+              </span>
+              <small>
+                {s.pouch && s.pouch.length > 0
+                  ? s.pouch.map(([k]) => k).join(" · ")
+                  : "Empty"}
+              </small>
             </div>
           )}
           {s.kind === "hybrid" && f.brain.hybrid && (

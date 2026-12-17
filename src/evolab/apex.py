@@ -44,6 +44,7 @@ APEX_LIVE_KEYS = {
     "train_every",
     "updates_per_step",
     "learning_starts",
+    "respawn_mutation",
     "rewards",
 }
 
@@ -120,6 +121,11 @@ APEX_GUIDES: dict[str, dict[str, str]] = {
         "effect": "Number of initial experience steps collected before the first gradient update runs.",
         "selection": "Populates the replay buffer with diverse trajectories before critic optimization begins.",
     },
+    "respawn_mutation": {
+        "label": "Respawn mutation",
+        "effect": "Gentle Gaussian perturbation scale (0 to 0.05) applied to actor weights on each new generation respawn, preserving calibrated Q-critics and replay memory. Zero gives pure persistent RL.",
+        "selection": "Adds subtle generational exploration across episodes without destabilizing critic value estimates.",
+    },
     "rewards.energy": {
         "label": "Energy reward weight",
         "effect": "Live multiplier on normalized net energy gain (meal gain minus upkeep, divided by 10). Zero disables this term completely.",
@@ -190,6 +196,7 @@ class ApexConfig(_Model):
     train_every: int = Field(default=4, ge=1, le=32)
     updates_per_step: int = Field(default=1, ge=0, le=8)
     learning_starts: int = Field(default=256, ge=32, le=5000)
+    respawn_mutation: float = Field(default=0.0, ge=0.0, le=0.05)
     rewards: ApexRewardConfig = Field(default_factory=ApexRewardConfig)
 
     @field_validator("hidden")
@@ -357,12 +364,13 @@ class RNDModule(nn.Module):
 class ComponentReplayBuffer:
     """Ring buffer storing raw transition components for instant live reward re-scoring."""
 
-    def __init__(self, capacity: int, state_dim: int):
+    def __init__(self, capacity: int, state_dim: int, action_dim: int = OUTPUTS):
         self.capacity = int(capacity)
         self.state_dim = int(state_dim)
+        self.action_dim = int(action_dim)
         self.obs = np.zeros((self.capacity, self.state_dim), dtype=np.float32)
         self.next_obs = np.zeros((self.capacity, self.state_dim), dtype=np.float32)
-        self.actions = np.zeros((self.capacity, OUTPUTS), dtype=np.float32)
+        self.actions = np.zeros((self.capacity, self.action_dim), dtype=np.float32)
         self.comps = np.zeros((self.capacity, NUM_COMPONENTS), dtype=np.float32)
         self.dones = np.zeros(self.capacity, dtype=np.float32)
         self.ptr = 0
@@ -400,7 +408,13 @@ class ComponentReplayBuffer:
     def to_state(self, max_items: int = MAX_SERIALIZED_TRANSITIONS) -> dict[str, Any]:
         keep = min(self.size, max_items)
         if keep == 0:
-            return {"capacity": self.capacity, "state_dim": self.state_dim, "count": 0, "blob": ""}
+            return {
+                "capacity": self.capacity,
+                "state_dim": self.state_dim,
+                "action_dim": self.action_dim,
+                "count": 0,
+                "blob": "",
+            }
         if self.size < self.capacity:
             order = np.arange(self.size - keep, self.size)
         else:
@@ -420,26 +434,29 @@ class ComponentReplayBuffer:
         return {
             "capacity": self.capacity,
             "state_dim": self.state_dim,
+            "action_dim": self.action_dim,
             "count": int(keep),
             "blob": blob,
         }
 
     @classmethod
-    def from_state(cls, data: dict[str, Any], capacity: int, state_dim: int) -> ComponentReplayBuffer:
-        buf = cls(capacity, state_dim)
+    def from_state(
+        cls, data: dict[str, Any], capacity: int, state_dim: int, action_dim: int = OUTPUTS
+    ) -> ComponentReplayBuffer:
+        buf = cls(capacity, state_dim, action_dim)
         count = int(data.get("count", 0))
         blob = data.get("blob", "")
         if count > 0 and blob:
             raw = zlib.decompress(base64.b64decode(blob.encode("ascii")))
-            cols = state_dim * 2 + OUTPUTS + NUM_COMPONENTS + 1
+            cols = state_dim * 2 + action_dim + NUM_COMPONENTS + 1
             arr = np.frombuffer(raw, dtype=np.float32).reshape(count, cols)
             keep = min(count, capacity)
             arr = arr[-keep:]
             s = state_dim
             buf.obs[:keep] = arr[:, :s]
             buf.next_obs[:keep] = arr[:, s : 2 * s]
-            buf.actions[:keep] = arr[:, 2 * s : 2 * s + OUTPUTS]
-            buf.comps[:keep] = arr[:, 2 * s + OUTPUTS : 2 * s + OUTPUTS + NUM_COMPONENTS]
+            buf.actions[:keep] = arr[:, 2 * s : 2 * s + action_dim]
+            buf.comps[:keep] = arr[:, 2 * s + action_dim : 2 * s + action_dim + NUM_COMPONENTS]
             buf.dones[:keep] = arr[:, -1]
             buf.size = keep
             buf.ptr = keep % capacity
@@ -514,13 +531,14 @@ class ApexBrain:
         hidden: tuple[int, ...],
         frame_stack: int,
         buffer_size: int,
+        outputs: int = OUTPUTS,
         lr: float = 3e-4,
         alpha: float = 0.2,
         device: str = "cpu",
         rng: np.random.Generator | None = None,
     ):
         self.inputs = int(inputs)
-        self.outputs = OUTPUTS
+        self.outputs = int(outputs)
         self.hidden = tuple(int(w) for w in hidden)
         self.activation = "silu"
         self.frame_stack = int(frame_stack)
@@ -529,11 +547,21 @@ class ApexBrain:
         if self.device == "cpu" and torch.get_num_threads() > 1:
             torch.set_num_threads(1)
 
-        self.actor = SquashedGaussianActor(self.state_dim, self.hidden, rng=rng).to(self.device)
-        self.q1 = QNetwork(self.state_dim, self.hidden, rng=rng).to(self.device)
-        self.q2 = QNetwork(self.state_dim, self.hidden, rng=rng).to(self.device)
-        self.q1_target = QNetwork(self.state_dim, self.hidden).to(self.device)
-        self.q2_target = QNetwork(self.state_dim, self.hidden).to(self.device)
+        self.actor = SquashedGaussianActor(
+            self.state_dim, self.hidden, action_dim=self.outputs, rng=rng
+        ).to(self.device)
+        self.q1 = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs, rng=rng).to(
+            self.device
+        )
+        self.q2 = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs, rng=rng).to(
+            self.device
+        )
+        self.q1_target = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs).to(
+            self.device
+        )
+        self.q2_target = QNetwork(self.state_dim, self.hidden, action_dim=self.outputs).to(
+            self.device
+        )
         self.q1_target.load_state_dict(self.q1.state_dict())
         self.q2_target.load_state_dict(self.q2.state_dict())
         self._q_params = [*self.q1.parameters(), *self.q2.parameters()]
@@ -547,7 +575,7 @@ class ApexBrain:
         self.log_alpha = torch.tensor(
             math.log(init_alpha), dtype=torch.float32, device=self.device, requires_grad=True
         )
-        self.target_entropy = -float(OUTPUTS)
+        self.target_entropy = -float(self.outputs)
 
         self._lr = float(lr)
         self.actor_opt = torch.optim.Adam(self.actor.parameters(), lr=self._lr)
@@ -555,7 +583,7 @@ class ApexBrain:
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
         self.rnd_opt = torch.optim.Adam(self.rnd.predictor.parameters(), lr=self._lr)
 
-        self.buffer = ComponentReplayBuffer(buffer_size, self.state_dim)
+        self.buffer = ComponentReplayBuffer(buffer_size, self.state_dim, action_dim=self.outputs)
         self.frames: deque[np.ndarray] = deque(maxlen=self.frame_stack)
         self.env_steps = 0
 
@@ -571,6 +599,13 @@ class ApexBrain:
         self.episode_meals = 0
         self.episode_spores = 0
         self.episode_poisons = 0
+        self.episode_stored = 0
+        self.episode_stored_poisons = 0
+        self.episode_ate_stored = 0
+        self.episode_collisions = 0
+        self.episode_predator_chases = 0
+        self.episode_predator_hits = 0
+        self.episode_predator_escapes = 0
         self.episode_q_sum = 0.0
         self.episode_steps = 0
         self.episodes: list[dict[str, Any]] = []
@@ -593,17 +628,30 @@ class ApexBrain:
         inputs: int,
         cfg: ApexConfig,
         device: str = "cpu",
+        outputs: int = OUTPUTS,
     ) -> ApexBrain:
         return cls(
             inputs=inputs,
             hidden=tuple(cfg.hidden),
             frame_stack=cfg.frame_stack,
             buffer_size=cfg.buffer_size,
+            outputs=outputs,
             lr=cfg.lr,
             alpha=cfg.alpha,
             device=device,
             rng=rng,
         )
+
+    def mutate_actor(self, rng: np.random.Generator, scale: float) -> None:
+        """Apply gentle generational perturbation to actor weights while preserving critics."""
+        if scale <= 0.0:
+            return
+        with torch.no_grad():
+            for p in self.actor.parameters():
+                if p.ndim >= 2:
+                    std = float(p.std().item()) or 0.1
+                    noise = rng.normal(0.0, scale * std, size=tuple(p.shape)).astype(np.float32)
+                    p.add_(torch.from_numpy(noise).to(self.device))
 
     def to(self, device: str) -> ApexBrain:
         target = resolve_device(device)
@@ -620,13 +668,15 @@ class ApexBrain:
         self._q_params = [*self.q1.parameters(), *self.q2.parameters()]
         self._q_target_params = [*self.q1_target.parameters(), *self.q2_target.parameters()]
         self.rnd.to(target)
+        saved_alpha_opt = _encode_opt_state(self.alpha_opt)
         self.log_alpha = self.log_alpha.detach().to(target).requires_grad_(True)
-        for opt in (self.actor_opt, self.critic_opt, self.rnd_opt):
+        self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
+        _decode_opt_state(self.alpha_opt, saved_alpha_opt)
+        for opt in (self.actor_opt, self.critic_opt, self.alpha_opt, self.rnd_opt):
             for pstate in opt.state.values():
                 for k, v in pstate.items():
                     if isinstance(v, torch.Tensor):
                         pstate[k] = v.to(target)
-        self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=self._lr)
         return self
 
     def sync_lr(self, lr: float) -> None:
@@ -779,11 +829,11 @@ class ApexBrain:
         st = torch.as_tensor(state[None, :], dtype=torch.float32, device=self.device)
         with torch.no_grad():
             if not deterministic and self.buffer.size < cfg.learning_starts:
-                action_np = rng.uniform(-1.0, 1.0, size=OUTPUTS).astype(np.float32)
+                action_np = rng.uniform(-1.0, 1.0, size=self.outputs).astype(np.float32)
                 act_t = torch.as_tensor(action_np[None, :], dtype=torch.float32, device=self.device)
                 q_val = torch.minimum(self.q1(st, act_t), self.q2(st, act_t)).item()
             else:
-                eps_np = rng.standard_normal((1, OUTPUTS)).astype(np.float32)
+                eps_np = rng.standard_normal((1, self.outputs)).astype(np.float32)
                 eps = torch.as_tensor(eps_np, dtype=torch.float32, device=self.device)
                 sampled, log_prob, mean_action = self.actor.sample(st, noise=eps)
                 chosen = mean_action if deterministic else sampled
@@ -845,7 +895,8 @@ class ApexBrain:
             # 1. Critic update (twin clipped Q-targets)
             with torch.no_grad():
                 eps_next = torch.as_tensor(
-                    rng.standard_normal((batch, OUTPUTS)).astype(np.float32), device=self.device
+                    rng.standard_normal((batch, self.outputs)).astype(np.float32),
+                    device=self.device,
                 )
                 next_action, next_log_prob, _ = self.actor.sample(next_obs, noise=eps_next)
                 q1_next = self.q1_target(next_obs, next_action)
@@ -867,7 +918,7 @@ class ApexBrain:
             for p in self._q_params:
                 p.requires_grad_(False)
             eps_pi = torch.as_tensor(
-                rng.standard_normal((batch, OUTPUTS)).astype(np.float32), device=self.device
+                rng.standard_normal((batch, self.outputs)).astype(np.float32), device=self.device
             )
             pi_action, log_prob, _ = self.actor.sample(obs, noise=eps_pi)
             q_pi = torch.minimum(self.q1(obs, pi_action), self.q2(obs, pi_action))
@@ -910,9 +961,19 @@ class ApexBrain:
             "meals": self.episode_meals,
             "spores": self.episode_spores,
             "poisons": self.episode_poisons,
+            "stored": self.episode_stored,
+            "stored_poisons": self.episode_stored_poisons,
+            "ate_stored": self.episode_ate_stored,
+            "collisions": self.episode_collisions,
+            "predator_chases": self.episode_predator_chases,
+            "predator_hits": self.episode_predator_hits,
+            "predator_escapes": self.episode_predator_escapes,
             "total_return": round(self.episode_return, 3),
             "mean_q": round(self.episode_q_sum / max(1, self.episode_steps), 3),
             "alpha": round(self.last_alpha, 4),
+            "critic_loss": (
+                None if self.last_critic_loss is None else round(self.last_critic_loss, 4)
+            ),
             "updates": self.updates,
         }
         self.episodes.append(record)
@@ -924,6 +985,13 @@ class ApexBrain:
         self.episode_meals = 0
         self.episode_spores = 0
         self.episode_poisons = 0
+        self.episode_stored = 0
+        self.episode_stored_poisons = 0
+        self.episode_ate_stored = 0
+        self.episode_collisions = 0
+        self.episode_predator_chases = 0
+        self.episode_predator_hits = 0
+        self.episode_predator_escapes = 0
         self.episode_q_sum = 0.0
         self.episode_steps = 0
         self.reset_episode_buffer()
@@ -938,6 +1006,13 @@ class ApexBrain:
             "episode_return": round(self.episode_return, 3),
             "episode_meals": self.episode_meals,
             "episode_poisons": self.episode_poisons,
+            "episode_stored": self.episode_stored,
+            "episode_stored_poisons": self.episode_stored_poisons,
+            "episode_ate_stored": self.episode_ate_stored,
+            "episode_collisions": self.episode_collisions,
+            "episode_predator_chases": self.episode_predator_chases,
+            "episode_predator_hits": self.episode_predator_hits,
+            "episode_predator_escapes": self.episode_predator_escapes,
             "buffer_size": self.buffer.size,
             "buffer_capacity": self.buffer.capacity,
             "updates": self.updates,
@@ -957,7 +1032,7 @@ class ApexBrain:
                 round(sum(e["total_return"] for e in recent) / len(recent), 2) if recent else 0.0
             ),
             "best_steps": max((e["steps"] for e in self.episodes), default=0),
-            "episodes": self.episodes[-60:],
+            "episodes": self.episodes[-200:],
         }
 
     def inspect_dict(self, obs: np.ndarray, device: str = "cpu") -> dict[str, Any]:
@@ -986,6 +1061,7 @@ class ApexBrain:
         return {
             "apex": True,
             "inputs": self.inputs,
+            "outputs": self.outputs,
             "hidden": list(self.hidden),
             "frame_stack": self.frame_stack,
             "lr": self._lr,
@@ -1013,6 +1089,13 @@ class ApexBrain:
             "episode_meals": self.episode_meals,
             "episode_spores": self.episode_spores,
             "episode_poisons": self.episode_poisons,
+            "episode_stored": self.episode_stored,
+            "episode_stored_poisons": self.episode_stored_poisons,
+            "episode_ate_stored": self.episode_ate_stored,
+            "episode_collisions": self.episode_collisions,
+            "episode_predator_chases": self.episode_predator_chases,
+            "episode_predator_hits": self.episode_predator_hits,
+            "episode_predator_escapes": self.episode_predator_escapes,
             "episode_q_sum": self.episode_q_sum,
             "episode_steps": self.episode_steps,
             "episodes": list(self.episodes),
@@ -1035,12 +1118,14 @@ class ApexBrain:
         *,
         inputs: int,
         cfg: ApexConfig,
+        outputs: int = OUTPUTS,
         device: str = "cpu",
     ) -> ApexBrain:
         if not data.get("apex"):
             raise ValueError("Invalid Apex brain state")
         hidden = tuple(cfg.hidden)
-        if int(data["inputs"]) != inputs or tuple(data["hidden"]) != hidden:
+        saved_out = int(data.get("outputs", OUTPUTS))
+        if int(data["inputs"]) != inputs or tuple(data["hidden"]) != hidden or saved_out != outputs:
             raise ValueError("Apex brain dimensions do not match settings")
         if int(data["frame_stack"]) != cfg.frame_stack:
             raise ValueError("Apex frame_stack does not match settings")
@@ -1049,6 +1134,7 @@ class ApexBrain:
             hidden=hidden,
             frame_stack=cfg.frame_stack,
             buffer_size=cfg.buffer_size,
+            outputs=outputs,
             lr=cfg.lr,
             alpha=math.exp(float(data.get("log_alpha", math.log(max(1e-4, cfg.alpha))))),
             device=device,
@@ -1066,7 +1152,7 @@ class ApexBrain:
         _decode_opt_state(brain.rnd_opt, data.get("rnd_opt"))
         brain.sync_lr(cfg.lr)
         brain.buffer = ComponentReplayBuffer.from_state(
-            data.get("buffer", {}), cfg.buffer_size, brain.state_dim
+            data.get("buffer", {}), cfg.buffer_size, brain.state_dim, action_dim=outputs
         )
         brain.env_steps = int(data.get("env_steps", brain.buffer.size))
         brain.frames = deque(
@@ -1085,6 +1171,13 @@ class ApexBrain:
         brain.episode_meals = int(data.get("episode_meals", 0))
         brain.episode_spores = int(data.get("episode_spores", 0))
         brain.episode_poisons = int(data.get("episode_poisons", 0))
+        brain.episode_stored = int(data.get("episode_stored", 0))
+        brain.episode_stored_poisons = int(data.get("episode_stored_poisons", 0))
+        brain.episode_ate_stored = int(data.get("episode_ate_stored", 0))
+        brain.episode_collisions = int(data.get("episode_collisions", 0))
+        brain.episode_predator_chases = int(data.get("episode_predator_chases", 0))
+        brain.episode_predator_hits = int(data.get("episode_predator_hits", 0))
+        brain.episode_predator_escapes = int(data.get("episode_predator_escapes", 0))
         brain.episode_q_sum = float(data.get("episode_q_sum", 0.0))
         brain.episode_steps = int(data.get("episode_steps", 0))
         brain.episodes = list(data.get("episodes", ()))

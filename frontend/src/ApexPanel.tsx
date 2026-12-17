@@ -1,5 +1,12 @@
-import { useState } from "react";
-import { send, type ApexConfig, type ApexRewardConfig, type ApexTelemetry, type Frame } from "./lab";
+import { useState, type CSSProperties } from "react";
+import {
+  send,
+  type Abundance,
+  type ApexConfig,
+  type ApexRewardConfig,
+  type ApexTelemetry,
+  type Frame,
+} from "./lab";
 
 const REWARD_KNOBS: {
   key: keyof ApexRewardConfig;
@@ -15,7 +22,7 @@ const REWARD_KNOBS: {
     min: 0,
     max: 5,
     step: 0.1,
-    hint: "Normalized net meal minus upkeep (ΔE / 10).",
+    hint: "Normalized actual energy gained minus upkeep (ΔE / 10).",
   },
   {
     key: "death_penalty",
@@ -74,6 +81,52 @@ const ARCH_PRESETS: { label: string; hidden: number[] }[] = [
   { label: "256×128×64", hidden: [256, 128, 64] },
 ];
 
+const ABUNDANCES: { value: Abundance; label: string }[] = [
+  { value: "lean", label: "Lean" },
+  { value: "balanced", label: "Balanced" },
+  { value: "bountiful", label: "Bountiful" },
+];
+
+function pctStyle(val: number, min: number, max: number): CSSProperties {
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  return { "--percent": `${Math.max(0, Math.min(100, pct))}%` } as CSSProperties;
+}
+
+export function AbundanceSlider({ frame }: { frame: Frame }) {
+  const idx = Math.max(
+    0,
+    ABUNDANCES.findIndex((a) => a.value === frame.settings.abundance),
+  );
+  const current = ABUNDANCES[idx];
+  return (
+    <label
+      className="slider abundance-slider"
+      title="Mild 3-level food abundance modifier: Lean (0.8× cap, 0.75× regen), Balanced (1.0×), Bountiful (1.2× cap, 1.25× regen)."
+    >
+      <span>Season supply</span>
+      <output className={`abundance-${current.value}`}>{current.label}</output>
+      <input
+        type="range"
+        min={0}
+        max={2}
+        step={1}
+        value={idx}
+        style={pctStyle(idx, 0, 2)}
+        onChange={(e) =>
+          send("config", {
+            changes: { abundance: ABUNDANCES[Number(e.target.value)].value },
+          })
+        }
+      />
+      <div className="abundance-ticks">
+        <span>Lean</span>
+        <span>Balanced</span>
+        <span>Bountiful</span>
+      </div>
+    </label>
+  );
+}
+
 export function ApexKnobs({ frame }: { frame: Frame }) {
   const cfg: ApexConfig = frame.settings.apex;
   const rw = cfg.rewards;
@@ -81,6 +134,12 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
   const [draftHidden, setDraftHidden] = useState<number[]>(cfg.hidden);
   const [draftStack, setDraftStack] = useState<number>(cfg.frame_stack);
   const [draftBuffer, setDraftBuffer] = useState<number>(cfg.buffer_size);
+  const [draftPredators, setDraftPredators] = useState<number>(
+    frame.settings.predators,
+  );
+  const [draftStorage, setDraftStorage] = useState<number>(
+    frame.settings.storage_cap,
+  );
 
   function setReward(key: keyof ApexRewardConfig, value: number) {
     send("config", { changes: { apex: { rewards: { [key]: value } } } });
@@ -97,20 +156,22 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
         const val = rw[k.key];
         const off = val === 0;
         return (
-          <label className={`slider apex-knob ${off ? "is-off" : ""}`} key={k.key} title={k.hint}>
-            <span className="row">
-              <span>{k.label}</span>
-              <span className="spacer" />
-              <output className={off ? "knob-off" : "knob-on"}>
-                {off ? "OFF" : val.toFixed(k.step < 0.1 ? 2 : 1)}
-              </output>
-            </span>
+          <label
+            className={`slider apex-knob ${off ? "is-off" : ""}`}
+            key={k.key}
+            title={k.hint}
+          >
+            <span>{k.label}</span>
+            <output className={off ? "knob-off" : "knob-on"}>
+              {off ? "OFF" : val.toFixed(k.step < 0.1 ? 2 : 1)}
+            </output>
             <input
               type="range"
               min={k.min}
               max={k.max}
               step={k.step}
               value={val}
+              style={pctStyle(val, k.min, k.max)}
               onChange={(e) => setReward(k.key, Number(e.target.value))}
             />
           </label>
@@ -119,84 +180,129 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
 
       <h3>SAC training (live)</h3>
       <label className="slider apex-knob">
-        <span className="row">
-          <span>Learning rate</span>
-          <span className="spacer" />
-          <output>{cfg.lr.toExponential(1)}</output>
-        </span>
+        <span>Learning rate</span>
+        <output>{cfg.lr.toExponential(1)}</output>
         <input
           type="range"
           min={0.00005}
           max={0.002}
           step={0.00005}
           value={cfg.lr}
+          style={pctStyle(cfg.lr, 0.00005, 0.002)}
           onChange={(e) => setRL({ lr: Number(e.target.value) })}
         />
       </label>
 
       <label className="slider apex-knob">
-        <span className="row">
-          <span>Discount γ</span>
-          <span className="spacer" />
-          <output>{cfg.gamma.toFixed(3)}</output>
-        </span>
+        <span>Discount γ</span>
+        <output>{cfg.gamma.toFixed(3)}</output>
         <input
           type="range"
           min={0.85}
           max={0.999}
           step={0.002}
           value={cfg.gamma}
+          style={pctStyle(cfg.gamma, 0.85, 0.999)}
           onChange={(e) => setRL({ gamma: Number(e.target.value) })}
         />
       </label>
 
       <label className="slider apex-knob">
-        <span className="row">
-          <span>Train every</span>
-          <span className="spacer" />
-          <output>{cfg.train_every} {cfg.train_every === 1 ? "step" : "steps"}</output>
-        </span>
+        <span>Train every</span>
+        <output>
+          {cfg.train_every} {cfg.train_every === 1 ? "step" : "steps"}
+        </output>
         <input
           type="range"
           min={1}
           max={16}
           step={1}
           value={cfg.train_every}
+          style={pctStyle(cfg.train_every, 1, 16)}
           onChange={(e) => setRL({ train_every: Number(e.target.value) })}
         />
       </label>
 
       <label className="slider apex-knob">
-        <span className="row">
-          <span>Updates / train</span>
-          <span className="spacer" />
-          <output className={cfg.updates_per_step === 0 ? "knob-off" : ""}>
-            {cfg.updates_per_step === 0 ? "PAUSED" : cfg.updates_per_step}
-          </output>
-        </span>
+        <span>Updates / train</span>
+        <output className={cfg.updates_per_step === 0 ? "knob-off" : ""}>
+          {cfg.updates_per_step === 0 ? "PAUSED" : cfg.updates_per_step}
+        </output>
         <input
           type="range"
           min={0}
           max={6}
           step={1}
           value={cfg.updates_per_step}
+          style={pctStyle(cfg.updates_per_step, 0, 6)}
           onChange={(e) => setRL({ updates_per_step: Number(e.target.value) })}
         />
       </label>
 
       <label className="slider apex-knob">
-        <span className="row">
-          <span>Batch size</span>
-          <span className="spacer" />
-          <output>{cfg.batch_size}</output>
-        </span>
+        <span>Batch size</span>
+        <output>{cfg.batch_size}</output>
         <input
           type="range"
           min={16}
           max={256}
           step={16}
           value={cfg.batch_size}
+          style={pctStyle(cfg.batch_size, 16, 256)}
           onChange={(e) => setRL({ batch_size: Number(e.target.value) })}
+        />
+      </label>
+
+      <label
+        className="slider apex-knob"
+        title="Polyak averaging rate updating slow target Q-critics each gradient step."
+      >
+        <span>Target smoothing τ</span>
+        <output>{cfg.tau.toFixed(3)}</output>
+        <input
+          type="range"
+          min={0.001}
+          max={0.05}
+          step={0.001}
+          value={cfg.tau}
+          style={pctStyle(cfg.tau, 0.001, 0.05)}
+          onChange={(e) => setRL({ tau: Number(e.target.value) })}
+        />
+      </label>
+
+      <label
+        className="slider apex-knob"
+        title="Initial experience steps collected before the first gradient update runs."
+      >
+        <span>Warmup steps</span>
+        <output>{cfg.learning_starts}</output>
+        <input
+          type="range"
+          min={32}
+          max={2048}
+          step={32}
+          value={cfg.learning_starts}
+          style={pctStyle(cfg.learning_starts, 32, 2048)}
+          onChange={(e) => setRL({ learning_starts: Number(e.target.value) })}
+        />
+      </label>
+
+      <label
+        className={`slider apex-knob ${cfg.respawn_mutation === 0 ? "is-off" : ""}`}
+        title="Gentle Gaussian perturbation on actor weights at each generation respawn (critics & replay buffer stay intact)."
+      >
+        <span>Respawn mutation</span>
+        <output className={cfg.respawn_mutation === 0 ? "knob-off" : "knob-on"}>
+          {cfg.respawn_mutation === 0 ? "OFF" : cfg.respawn_mutation.toFixed(3)}
+        </output>
+        <input
+          type="range"
+          min={0}
+          max={0.05}
+          step={0.001}
+          value={cfg.respawn_mutation}
+          style={pctStyle(cfg.respawn_mutation, 0, 0.05)}
+          onChange={(e) => setRL({ respawn_mutation: Number(e.target.value) })}
         />
       </label>
 
@@ -213,17 +319,15 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
 
       {!cfg.auto_alpha && (
         <label className="slider apex-knob">
-          <span className="row">
-            <span>Manual α</span>
-            <span className="spacer" />
-            <output>{cfg.alpha.toFixed(2)}</output>
-          </span>
+          <span>Manual α</span>
+          <output>{cfg.alpha.toFixed(2)}</output>
           <input
             type="range"
             min={0}
             max={1}
             step={0.02}
             value={cfg.alpha}
+            style={pctStyle(cfg.alpha, 0, 1)}
             onChange={(e) => setRL({ alpha: Number(e.target.value) })}
           />
         </label>
@@ -236,18 +340,23 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
           setDraftHidden(cfg.hidden);
           setDraftStack(cfg.frame_stack);
           setDraftBuffer(cfg.buffer_size);
+          setDraftPredators(frame.settings.predators);
+          setDraftStorage(frame.settings.storage_cap);
           setArchOpen(!archOpen);
         }}
       >
-        SAC Architecture
-        <b>[{cfg.hidden.join("×")}] · {cfg.frame_stack}f</b>
+        Arena &amp; SAC Setup
+        <b>
+          [{cfg.hidden.join("×")}] · {frame.settings.predators}P · {frame.settings.storage_cap}S
+        </b>
       </button>
 
       {archOpen && (
         <div className="apex-arch-box">
           <div className="apex-arch-chips">
             {ARCH_PRESETS.map((p) => {
-              const active = JSON.stringify(p.hidden) === JSON.stringify(draftHidden);
+              const active =
+                JSON.stringify(p.hidden) === JSON.stringify(draftHidden);
               return (
                 <button
                   type="button"
@@ -261,6 +370,36 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
             })}
           </div>
           <label className="row">
+            <span>Predators</span>
+            <span className="spacer" />
+            <input
+              type="number"
+              min={0}
+              max={6}
+              value={draftPredators}
+              onChange={(e) =>
+                setDraftPredators(
+                  Math.max(0, Math.min(6, Number(e.target.value) || 0)),
+                )
+              }
+            />
+          </label>
+          <label className="row">
+            <span>Storage pouch</span>
+            <span className="spacer" />
+            <input
+              type="number"
+              min={0}
+              max={8}
+              value={draftStorage}
+              onChange={(e) =>
+                setDraftStorage(
+                  Math.max(0, Math.min(8, Number(e.target.value) || 0)),
+                )
+              }
+            />
+          </label>
+          <label className="row">
             <span>Frame stack</span>
             <span className="spacer" />
             <input
@@ -268,7 +407,11 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
               min={1}
               max={8}
               value={draftStack}
-              onChange={(e) => setDraftStack(Math.max(1, Math.min(8, Number(e.target.value) || 1)))}
+              onChange={(e) =>
+                setDraftStack(
+                  Math.max(1, Math.min(8, Number(e.target.value) || 1)),
+                )
+              }
             />
           </label>
           <label className="row">
@@ -281,7 +424,9 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
               step={5000}
               value={draftBuffer}
               onChange={(e) =>
-                setDraftBuffer(Math.max(1000, Math.min(200000, Number(e.target.value) || 1000)))
+                setDraftBuffer(
+                  Math.max(1000, Math.min(200000, Number(e.target.value) || 1000)),
+                )
               }
             />
           </label>
@@ -291,6 +436,8 @@ export function ApexKnobs({ frame }: { frame: Frame }) {
             onClick={() => {
               send("reset", {
                 changes: {
+                  predators: draftPredators,
+                  storage_cap: draftStorage,
                   apex: {
                     hidden: draftHidden,
                     frame_stack: draftStack,
@@ -316,9 +463,16 @@ export function ApexTelemetryPanel({
   apex: ApexTelemetry;
   params: number;
 }) {
-  const fillPct = Math.min(100, (apex.buffer_size / Math.max(1, apex.buffer_capacity)) * 100);
+  const fillPct = Math.min(
+    100,
+    (apex.buffer_size / Math.max(1, apex.buffer_capacity)) * 100,
+  );
   const eps = apex.episodes;
-  const maxSteps = Math.max(100, ...eps.map((e) => e.steps), apex.episode_steps);
+  const maxSteps = Math.max(
+    100,
+    ...eps.map((e) => e.steps),
+    apex.episode_steps,
+  );
   const points = eps.map((e, i) => {
     const x = eps.length <= 1 ? 260 : (i / (eps.length - 1)) * 260;
     const y = 54 - (e.steps / maxSteps) * 48;
@@ -330,7 +484,7 @@ export function ApexTelemetryPanel({
     <div className="apex-telemetry">
       <div className="apex-grid">
         <div>
-          <span>Episode</span>
+          <span>Gen</span>
           <b>#{apex.episode}</b>
         </div>
         <div>
@@ -350,12 +504,15 @@ export function ApexTelemetryPanel({
       <div className="apex-buffer">
         <div className="row">
           <span>Replay buffer</span>
-          <span className={`device-badge ${apex.device === "cuda" ? "is-gpu" : ""}`}>
+          <span
+            className={`device-badge ${apex.device === "cuda" ? "is-gpu" : ""}`}
+          >
             {apex.device.toUpperCase()}
           </span>
           <span className="spacer" />
           <b>
-            {apex.buffer_size.toLocaleString()} / {apex.buffer_capacity.toLocaleString()}
+            {apex.buffer_size.toLocaleString()} /{" "}
+            {apex.buffer_capacity.toLocaleString()}
           </b>
         </div>
         <div className="apex-bar">
@@ -374,13 +531,19 @@ export function ApexTelemetryPanel({
           α <b>{apex.alpha.toFixed(3)}</b>
         </span>
         <span>
-          L_Q <b>{apex.critic_loss !== null ? apex.critic_loss.toFixed(3) : "warmup"}</b>
+          Stored / Ate{" "}
+          <b>
+            {apex.episode_stored} / {apex.episode_ate_stored}
+          </b>
         </span>
         <span>
-          L_π <b>{apex.actor_loss !== null ? apex.actor_loss.toFixed(3) : "warmup"}</b>
+          Esc / Bites{" "}
+          <b>
+            {apex.episode_predator_escapes} / {apex.episode_predator_hits}
+          </b>
         </span>
         <span>
-          Params <b>{params.toLocaleString()}</b>
+          Collisions <b>{apex.episode_collisions}</b>
         </span>
       </div>
 
@@ -400,16 +563,27 @@ export function ApexTelemetryPanel({
 
       <div className="apex-curve">
         <div className="row">
-          <span>Episode survival steps</span>
+          <span>Lifespan across generations</span>
           <span className="spacer" />
           <small>
             {eps.length > 0
-              ? `${eps.length} completed · max ${maxSteps}`
-              : "Completes on first starvation"}
+              ? `${eps.length} gens · ${params.toLocaleString()} params`
+              : `${params.toLocaleString()} params`}
           </small>
         </div>
-        <svg viewBox="0 0 264 58" className="apex-spark" aria-label="Episode survival steps">
-          <line x1="0" y1="54" x2="264" y2="54" stroke="currentColor" strokeOpacity="0.16" />
+        <svg
+          viewBox="0 0 264 58"
+          className="apex-spark"
+          aria-label="Generation lifespan steps"
+        >
+          <line
+            x1="0"
+            y1="54"
+            x2="264"
+            y2="54"
+            stroke="currentColor"
+            strokeOpacity="0.16"
+          />
           {eps.length >= 2 && (
             <polyline
               fill="none"
@@ -419,7 +593,12 @@ export function ApexTelemetryPanel({
             />
           )}
           {eps.length === 1 && (
-            <circle cx="132" cy={54 - (eps[0].steps / maxSteps) * 48} r="3" fill="#10b981" />
+            <circle
+              cx="132"
+              cy={54 - (eps[0].steps / maxSteps) * 48}
+              r="3"
+              fill="#10b981"
+            />
           )}
         </svg>
       </div>

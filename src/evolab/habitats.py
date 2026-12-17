@@ -86,3 +86,48 @@ def reef_signals(positions, headings, delta, distances, rocks, ranges, bearings)
 def current(y, strength):
     """A fast central stream with slower water near both banks."""
     return strength * np.sin(y * (math.pi / HEIGHT)) ** 2
+
+
+def line_of_sight(a: tuple[float, float], b: tuple[float, float], rocks) -> bool:
+    """True when the finite segment a -> b is unobstructed by every circular rock."""
+    if not rocks:
+        return True
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    seg_sq = dx * dx + dy * dy
+    if seg_sq < 1e-9:
+        return True
+    for cx, cy, r in rocks:
+        vx, vy = cx - ax, cy - ay
+        proj = vx * dx + vy * dy
+        if 0.0 < proj < seg_sq:
+            perp_sq = vx * vx + vy * vy - (proj * proj) / seg_sq
+            if perp_sq < r * r:
+                return False
+    return True
+
+
+def directional_signals(positions, headings, targets, rocks, ranges, bearings, delta):
+    """Rock-occluded 3-lobe directional sensing toward arbitrary target points."""
+    n = len(positions)
+    if len(targets) == 0:
+        return [np.zeros(n, dtype=float) for _ in range(3)]
+    dist = np.linalg.norm(delta, axis=-1)
+    if rocks:
+        centers = np.asarray(rocks)[:, :2]
+        radii = np.asarray(rocks)[:, 2]
+        vectors = centers[None, :, :] - positions[:, None, :]
+        squared = np.sum(vectors**2, axis=2) - radii**2
+        rows, cols = np.nonzero((dist > 0) & (dist < ranges[:, None]))
+        if len(rows):
+            lengths = dist[rows, cols, None]
+            directions = delta[rows, cols] / lengths
+            projection = np.einsum("nki,ni->nk", vectors[rows], directions)
+            blocked = (projection > 0) & (projection < lengths) & (projection**2 > squared[rows])
+            dist[rows[blocked.any(axis=1)], cols[blocked.any(axis=1)]] = np.inf
+    angle = np.arctan2(delta[:, :, 1], delta[:, :, 0]) - headings[:, None]
+    strength = np.maximum(0.0, 1.0 - dist / ranges[:, None])
+    return [
+        (strength * np.maximum(0.0, np.cos(angle - a[:, None]))).max(axis=1, initial=0.0)
+        for a in bearings.T
+    ]

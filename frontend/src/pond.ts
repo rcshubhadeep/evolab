@@ -6,6 +6,8 @@ import {
   useLab,
   zoomBy,
   type Point,
+  type Predator,
+  type Rock,
   type Swimmer,
 } from "./lab";
 
@@ -40,6 +42,82 @@ function glow() {
     c.fillStyle = gradient;
     c.fillRect(0, 0, 128, 128);
   });
+}
+
+function drawPredator(
+  g: Graphics,
+  p: Predator,
+  x: number,
+  y: number,
+  sx: number,
+  sy: number,
+  scale: number,
+  time: number,
+  rocks: Rock[],
+  night: boolean,
+) {
+  const angle = Math.atan2(Math.sin(p.heading) * sy, Math.cos(p.heading) * sx);
+  const sight = 165 * (night ? 0.55 : 1);
+  const halfCone = 1.31;
+  const coneColor = p.chasing ? 0xff4d6d : 0x94a3b8;
+  const coneAlpha = p.chasing ? 0.17 : 0.075;
+
+  // Rock-occluded line-of-sight vision cone so hiding behind islands is visually clear.
+  g.moveTo(x, y);
+  for (let i = -14; i <= 14; i++) {
+    const theta = p.heading + (i / 14) * halfCone;
+    let r = sight;
+    for (const [cx, cy, radius] of rocks) {
+      const dx = cx - p.pos[0],
+        dy = cy - p.pos[1];
+      const along = dx * Math.cos(theta) + dy * Math.sin(theta);
+      const disc = radius ** 2 - dx ** 2 - dy ** 2 + along ** 2;
+      if (along > 0 && disc >= 0) r = Math.min(r, along - Math.sqrt(disc));
+    }
+    g.lineTo(x + sx * r * Math.cos(theta), y + sy * r * Math.sin(theta));
+  }
+  g.closePath()
+    .fill({ color: coneColor, alpha: coneAlpha })
+    .stroke({ color: coneColor, width: 1, alpha: p.chasing ? 0.6 : 0.24 });
+
+  // Sleek shark/barracuda predator silhouette.
+  const bodyColor = p.cooldown > 0 ? 0x9a6b73 : p.chasing ? 0xff4567 : 0xd95b6c;
+  const dx = Math.cos(angle) * scale,
+    dy = Math.sin(angle) * scale;
+  const pt = (a: number, b: number): Point => [
+    x + a * dx - b * dy,
+    y + a * dy + b * dx,
+  ];
+  const wag = Math.sin(time * (p.chasing ? 0.022 : 0.012) + p.id * 2.1) * 2.6;
+
+  // Swept tail fin
+  g.moveTo(...pt(-10, -2.2))
+    .lineTo(...pt(-18, -7.2 + wag))
+    .lineTo(...pt(-14, wag * 0.5))
+    .lineTo(...pt(-18, 7.2 + wag))
+    .lineTo(...pt(-10, 2.2))
+    .closePath()
+    .fill({ color: bodyColor, alpha: 0.5 })
+    .stroke({ color: bodyColor, width: 1.2 * scale, alpha: 0.95 });
+
+  // Angular predator torso + pectoral fins
+  g.moveTo(...pt(15, 0))
+    .lineTo(...pt(4, -5.2))
+    .lineTo(...pt(-1, -12.2))
+    .lineTo(...pt(-4.5, -5.2))
+    .lineTo(...pt(-11, -2.2))
+    .lineTo(...pt(-11, 2.2))
+    .lineTo(...pt(-4.5, 5.2))
+    .lineTo(...pt(-1, 12.2))
+    .lineTo(...pt(4, 5.2))
+    .closePath()
+    .fill({ color: bodyColor, alpha: 0.42 })
+    .stroke({ color: bodyColor, width: 1.5 * scale, alpha: 0.98 });
+
+  // Glowing eyes
+  const eyeColor = p.chasing ? 0xfff3a1 : 0xffc7cf;
+  g.circle(...pt(9.5, -2.2), 1.4 * scale).fill({ color: eyeColor, alpha: 0.95 });
+  g.circle(...pt(9.5, 2.2), 1.4 * scale).fill({ color: eyeColor, alpha: 0.95 });
 }
 
 function drawSwimmer(
@@ -483,6 +561,31 @@ export async function mountPond(host: HTMLDivElement) {
           width: 2,
         });
       drawSwimmer(g, s, x, y, angle, scale, elapsed);
+      // Show stashed food items orbiting tightly behind the swimmer's dorsal ridge.
+      if (s.pouch && s.pouch.length > 0) {
+        const dx = Math.cos(angle) * scale,
+          dy = Math.sin(angle) * scale;
+        s.pouch.forEach(([fkind], idx) => {
+          const spread = (idx - (s.pouch!.length - 1) / 2) * 4.2;
+          const px = x - 5 * dx - spread * dy;
+          const py = y - 5 * dy + spread * dx;
+          const dotColor =
+            fkind === "poison"
+              ? 0xff6b8b
+              : fkind === "spores"
+                ? 0xf0c675
+                : 0xa9db89;
+          g.circle(px, py, 2.2 * scale)
+            .fill({ color: dotColor, alpha: 0.95 })
+            .stroke({ color: 0x0b1724, width: 0.8 * scale });
+        });
+      }
+    }
+    for (const p of frame.predators || []) {
+      const px = p.pos[0] * sx - offsetX,
+        py = p.pos[1] * sy - offsetY;
+      light(px, py, 56 * scale, p.chasing ? 0xff4567 : 0xd95b6c, p.chasing ? 0.28 : 0.14);
+      drawPredator(g, p, px, py, sx, sy, scale, elapsed, frame.rocks, frame.night);
     }
     for (let i = used; i < glows.length; i++) glows[i].visible = false;
     if (!drawings.parent) app.stage.addChild(drawings);

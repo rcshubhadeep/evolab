@@ -228,7 +228,295 @@ def test_midtraining_snapshot_replay_and_cross_interface_parity(tmp_path, monkey
 def test_explain_covers_apex_knobs():
     settings = Settings()
     assert "apex.rewards.forage_shaping" in Settings.explain_keys()
+    assert "abundance" in Settings.explain_keys()
+    assert "predators" in Settings.explain_keys()
+    assert "storage_cap" in Settings.explain_keys()
     text = settings.explain("apex.rewards.novelty_bonus")
     assert "novelty_bonus" in text and "live knob" in text
+    assert "live knob" in settings.explain("abundance")
     full_apex = settings.explain("apex")
-    assert "apex.gamma" in full_apex and "apex.rewards.energy" in full_apex
+    assert "apex.gamma" in full_apex and "apex.respawn_mutation" in full_apex
+
+
+def test_storing_poison_is_silent_until_eaten_and_full_eating_gives_zero_gain():
+    settings = preset_settings(
+        "arena",
+        changes={
+            "seed": 5,
+            "food": 1,
+            "regen": 0,
+            "predators": 0,
+            "storage_cap": 4,
+            "living": 0.0,
+            "movement": 0.0,
+            "apex": {"hidden": [32, 32], "updates_per_step": 0},
+        },
+    )
+    world = World(settings)
+    s = world.state.swimmers[0]
+    brain: ApexBrain = s.brain
+    assert brain.outputs == 5
+
+    # Place poison right on top of the swimmer and force action = store (a[3] > a[2], a[4] <= 0).
+    world.place(s.pos, "poison")
+    orig_act = brain.act
+    brain.act = lambda *a, **k: __import__("numpy").array([0.0, -1.0, -0.5, 0.9, -0.5], dtype="float32")
+    before = s.energy
+    world.step()
+    assert s.energy == pytest.approx(before)
+    assert len(s.pouch) == 1 and s.pouch[0][0] == "poison"
+    assert brain.episode_stored == 1 and brain.episode_stored_poisons == 1
+    assert brain.episode_poisons == 0
+
+    # Now eat from storage (a[4] > 0) — the stashed poison hurts now!
+    brain.act = lambda *a, **k: __import__("numpy").array([0.0, -1.0, -0.5, -0.5, 0.9], dtype="float32")
+    world.step()
+    assert len(s.pouch) == 0
+    assert s.energy == pytest.approx(before - 18.0)
+    assert brain.episode_ate_stored == 1 and brain.episode_poisons == 1
+
+    # Eating algae when already full (energy = 200) yields 0 actual energy gain in reward.
+    s.energy = 200.0
+    world.place(s.pos, "algae")
+    brain.act = lambda *a, **k: __import__("numpy").array([0.0, -1.0, 0.9, -0.5, -0.5], dtype="float32")
+    world.step()
+    assert s.energy == pytest.approx(200.0)
+    assert brain.pending_comps is not None and brain.pending_comps[0] == pytest.approx(0.0)
+    brain.act = orig_act
+
+
+def test_predator_line_of_sight_occlusion_and_escape():
+    from evolab.habitats import line_of_sight
+
+    settings = preset_settings(
+        "arena",
+        changes={
+            "seed": 11,
+            "predators": 1,
+            "storage_cap": 0,
+            "living": 0.0,
+            "movement": 0.0,
+            "apex": {"hidden": [32, 32], "updates_per_step": 0},
+        },
+    )
+    world = World(settings)
+    s = world.state.swimmers[0]
+    p = world.state.predators[0]
+    rx, ry, rr = world.rocks[6]
+
+    # Put swimmer and predator on opposite sides of a rock -> blocked line of sight.
+    p.pos = (rx - rr - 25.0, ry)
+    p.heading = 0.0
+    s.pos = (rx + rr + 25.0, ry)
+    assert not line_of_sight(p.pos, s.pos, world.rocks)
+    world.step()
+    assert not p.chasing
+
+    # Put swimmer directly in front in open water -> clear line of sight -> chases!
+    p.pos = (100.0, 50.0)
+    p.heading = 0.0
+    s.pos = (180.0, 50.0)
+    assert line_of_sight(p.pos, s.pos, world.rocks)
+    world.step()
+    assert p.chasing and p.target_id == s.id
+
+
+def test_abundance_live_slider_and_respawn_mutation_and_report():
+    settings = preset_settings(
+        "arena",
+        changes={
+            "seed": 13,
+            "food": 100,
+            "regen": 4.0,
+            "living": 0.5,
+            "movement": 0.1,
+            "predators": 1,
+            "storage_cap": 4,
+            "apex": {
+                "hidden": [32, 32],
+                "updates_per_step": 0,
+                "respawn_mutation": 0.02,
+            },
+        },
+    )
+    world = World(settings)
+    assert world.state.settings.effective_food_cap == 100
+    assert world.food_values["algae"] == 26
+
+    world.configure({"abundance": "bountiful"})
+    assert world.state.settings.effective_food_cap == 120
+    assert world.food_values["algae"] == pytest.approx(28.6)
+
+    world.configure({"abundance": "lean"})
+    assert world.state.settings.effective_food_cap == 80
+    assert len(world.state.food) <= 80
+    assert world.food_values["algae"] == pytest.approx(23.4)
+
+    # Verify respawn_mutation gently mutates actor weights on generation rollover.
+    brain: ApexBrain = world.state.swimmers[0].brain
+    before_w = brain.actor.trunk[0].weight.detach().clone()
+    before_q = brain.q1.trunk[0].weight.detach().clone()
+    world.configure({"food": 0, "regen": 0})
+    world.run(220)
+    assert brain.episode >= 2
+    assert not torch.equal(brain.actor.trunk[0].weight, before_w)
+    assert torch.equal(brain.q1.trunk[0].weight, before_q)
+
+    # Verify report includes full Apex multi-graph episode metrics.
+    rep = world.report()
+    assert "apex" in rep and len(rep["apex"]["episodes"]) >= 1
+    ep = rep["apex"]["episodes"][0]
+    for key in (
+        "steps",
+        "meals",
+        "poisons",
+        "stored",
+        "stored_poisons",
+        "ate_stored",
+        "collisions",
+        "predator_escapes",
+        "predator_hits",
+    ):
+        assert key in ep
+
+
+def test_full_three_way_arena_parity(tmp_path, monkeypatch, capsys):
+    """Python, Headless CLI and WebSocket API must match identically on arena + live knobs + reports."""
+    overrides = {
+        "seed": 23,
+        "predators": 2,
+        "storage_cap": 4,
+        "abundance": "bountiful",
+        "apex": {
+            "hidden": [32, 32],
+            "learning_starts": 32,
+            "batch_size": 16,
+            "train_every": 2,
+            "updates_per_step": 1,
+            "respawn_mutation": 0.01,
+        },
+    }
+    mid_changes = {
+        "abundance": "lean",
+        "apex": {
+            "tau": 0.01,
+            "learning_starts": 32,
+            "rewards": {"forage_shaping": 0.4, "collision_penalty": 0.15},
+        },
+    }
+
+    # 1. Python reference
+    ref = World(preset_settings("arena", changes=overrides))
+    ref.run(38)
+    ref.configure(mid_changes)
+    py_metrics = ref.run(12)
+    py_snap = ref.snapshot()
+    py_report = ref.report()
+
+    # 2. Headless CLI (using --preset arena + --set overrides, checkpoint, then --load + --set)
+    mid_path = tmp_path / "cli_mid.json"
+    end_path = tmp_path / "cli_end.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evolab",
+            "run",
+            "--preset",
+            "arena",
+            "--steps",
+            "38",
+            "--set",
+            "seed=23",
+            "--set",
+            "predators=2",
+            "--set",
+            "storage_cap=4",
+            "--set",
+            "abundance=bountiful",
+            "--set",
+            "apex.hidden=[32,32]",
+            "--set",
+            "apex.learning_starts=32",
+            "--set",
+            "apex.batch_size=16",
+            "--set",
+            "apex.train_every=2",
+            "--set",
+            "apex.updates_per_step=1",
+            "--set",
+            "apex.respawn_mutation=0.01",
+            "--save",
+            str(mid_path),
+        ],
+    )
+    main()
+    capsys.readouterr()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evolab",
+            "run",
+            "--load",
+            str(mid_path),
+            "--steps",
+            "12",
+            "--set",
+            "abundance=lean",
+            "--set",
+            "apex.tau=0.01",
+            "--set",
+            "apex.rewards.forage_shaping=0.4",
+            "--set",
+            "apex.rewards.collision_penalty=0.15",
+            "--save",
+            str(end_path),
+        ],
+    )
+    main()
+    cli_metrics = json.loads(capsys.readouterr().out)
+    cli_snap = json.loads(end_path.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(sys, "argv", ["evolab", "inspect", "--load", str(end_path), "--report"])
+    main()
+    cli_report = json.loads(capsys.readouterr().out)
+
+    # Also verify --apex flag works on evolab run.
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["evolab", "run", "--apex", "1", "--instinct", "0", "--adaptive", "0", "--predictive", "0", "--hybrid", "0", "--steps", "2"],
+    )
+    main()
+    assert json.loads(capsys.readouterr().out)["apex"] == 1
+
+    # 3. WebSocket API
+    with TestClient(create_app()).websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"op": "pause"})
+        while not ws.receive_json()["paused"]:
+            pass
+
+        def cmd(op, **kwargs):
+            ws.send_json({"op": op, **kwargs})
+            reply = ws.receive_json()
+            assert "error" not in reply, reply
+            return reply
+
+        cmd("reset", preset="arena", changes=overrides)
+        for _ in range(38):
+            cmd("step")
+        cmd("config", changes=mid_changes)
+        for _ in range(12):
+            ws_frame = cmd("step")
+        ws_snap = cmd("save")["snapshot"]
+        ws_report = cmd("report")["report"]
+
+    assert py_metrics == cli_metrics == ws_frame["metrics"]
+    assert py_snap == cli_snap == ws_snap
+    assert py_report["apex"] == cli_report["apex"] == ws_report["apex"]
+    assert len(ws_frame["predators"]) == len(py_snap["predators"]) == 2
+    assert ws_frame["settings"]["abundance"] == "lean"
+    assert ws_frame["settings"]["storage_cap"] == 4

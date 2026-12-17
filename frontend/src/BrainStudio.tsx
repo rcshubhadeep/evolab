@@ -568,7 +568,8 @@ export function BrainStudio({
   const scale = frame.settings.signs === 30 ? 10 : 1;
   const limit = MAX_UNITS * scale;
   const inputs = inputCount(frame.settings) + frame.settings.signs;
-  const outputs = frame.settings.signs ? frame.settings.signs + 4 : 3;
+  const motor = frame.settings.storage_cap > 0 ? 5 : 3;
+  const outputs = frame.settings.signs ? frame.settings.signs + motor + 1 : motor;
   const round = (n: number) => Number(n.toFixed(4));
   const total =
     draft.hybrid.count +
@@ -603,17 +604,22 @@ export function BrainStudio({
     const units = (v: number) => Math.ceil(v / scale);
     const n = inputCount(frame.settings);
     if (kind === "hybrid")
-      return hybridWeightCounts(n, {
-        ...draft.hybrid,
-        instinct_hidden: draft.hybrid.instinct_hidden.map(units),
-        learner_hidden: draft.hybrid.learner_hidden.map(units),
-      });
+      return hybridWeightCounts(
+        n,
+        {
+          ...draft.hybrid,
+          instinct_hidden: draft.hybrid.instinct_hidden.map(units),
+          learner_hidden: draft.hybrid.learner_hidden.map(units),
+        },
+        motor,
+      );
     const cfg = draft[kind];
     return weightCounts(
       n,
       cfg.hidden.map(units),
       kind === "predictive",
       kind === "instinct" ? "none" : (cfg as AdaptiveConfig).plastic,
+      motor,
     );
   };
   const statsFor = (kind: BuiltinKind) => {

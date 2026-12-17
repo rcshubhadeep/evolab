@@ -43,6 +43,9 @@ def test_every_setting_has_guidance():
         "predictive",
         "hybrid",
         "apex",
+        "abundance",
+        "predators",
+        "storage_cap",
         "custom",
     }
     assert (PARAMETERS | CONDITIONS).keys() == Settings.model_fields.keys() - reset_only

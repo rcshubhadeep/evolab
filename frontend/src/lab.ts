@@ -10,6 +10,7 @@ export type Kind = string;
 export type Environment =
   "pond" | "archipelago" | "seasonal" | "tidal" | "veil" | "arena";
 export type FoodKind = "algae" | "spores" | "poison";
+export type Abundance = "lean" | "balanced" | "bountiful";
 export type Activation = "tanh" | "relu";
 export type Plasticity = "output" | "all";
 export type PresetMode = "easy" | "medium" | "hard";
@@ -129,6 +130,7 @@ export type ApexConfig = {
   train_every: number;
   updates_per_step: number;
   learning_starts: number;
+  respawn_mutation: number;
   rewards: ApexRewardConfig;
 };
 
@@ -140,9 +142,17 @@ export type ApexEpisode = {
   meals: number;
   spores: number;
   poisons: number;
+  stored: number;
+  stored_poisons: number;
+  ate_stored: number;
+  collisions: number;
+  predator_chases: number;
+  predator_hits: number;
+  predator_escapes: number;
   total_return: number;
   mean_q: number;
   alpha: number;
+  critic_loss: number | null;
   updates: number;
 };
 
@@ -153,6 +163,13 @@ export type ApexTelemetry = {
   episode_return: number;
   episode_meals: number;
   episode_poisons: number;
+  episode_stored: number;
+  episode_stored_poisons: number;
+  episode_ate_stored: number;
+  episode_collisions: number;
+  episode_predator_chases: number;
+  episode_predator_hits: number;
+  episode_predator_escapes: number;
   buffer_size: number;
   buffer_capacity: number;
   updates: number;
@@ -179,8 +196,20 @@ export type Conditions = {
 
 export type Rock = [number, number, number];
 
+export type Predator = {
+  id: number;
+  pos: Point;
+  heading: number;
+  speed: number;
+  chasing: boolean;
+  target_id: number | null;
+  lose_timer: number;
+  cooldown: number;
+};
+
 export type Swimmer = {
   memory: [number, number, number];
+  pouch?: [FoodKind, number][];
   sent?: number;
   heard?: number;
   id: number;
@@ -253,6 +282,9 @@ export type Metric = Record<string, number>;
 export type Settings = Conditions & {
   signs: number;
   frozen: boolean;
+  abundance: Abundance;
+  predators: number;
+  storage_cap: number;
   environment: Environment;
   instinct: InstinctConfig;
   adaptive: AdaptiveConfig;
@@ -299,6 +331,7 @@ export type Frame = {
   food_headings: number[];
   capacity: number;
   swimmers: Swimmer[];
+  predators: Predator[];
   food: Point[];
   food_types: FoodKind[];
   food_values: Record<FoodKind, number>;

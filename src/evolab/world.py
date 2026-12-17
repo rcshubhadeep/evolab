@@ -55,12 +55,40 @@ from .habitats import (
     bounce,
     clear,
     current,
+    directional_signals,
     input_count,
+    line_of_sight,
     reef,
     reef_signals,
 )
 
 POISON_LOSS = 18
+PREDATOR_DAMAGE = 75.0
+PREDATOR_SIGHT = 165.0
+PREDATOR_HALF_CONE = 1.31
+Abundance = Literal["lean", "balanced", "bountiful"]
+ABUNDANCE_SCALE: dict[Abundance, tuple[float, float, float]] = {
+    "lean": (0.80, 0.75, 0.90),
+    "balanced": (1.00, 1.00, 1.00),
+    "bountiful": (1.20, 1.25, 1.10),
+}
+EXTRA_GUIDES: dict[str, dict[str, str]] = {
+    "abundance": {
+        "label": "Season abundance",
+        "effect": "Gentle 3-level live food abundance modifier: lean (0.8× cap, 0.75× regen, 0.9× meal), balanced (1.0×), or bountiful (1.2× cap, 1.25× regen, 1.1× meal).",
+        "selection": "Creates mild boom-and-lean pressure where caching food in bountiful stretches pays off in lean periods without extreme collapse.",
+    },
+    "predators": {
+        "label": "Predators",
+        "effect": "Number of patrolling predators (0 to 6) with rock-occluded line-of-sight cones. Adds 3 directional predator sensors; predators chase on sight and deal 75 energy damage on contact.",
+        "selection": "Favors creatures that dodge, sprint or break line-of-sight behind islands instead of foraging blindly.",
+    },
+    "storage_cap": {
+        "label": "Food storage pouch",
+        "effect": "Number of food items any swimmer can stash in its pouch (0 disables storage; 1 to 8 adds a pouch-fill sensor and store / eat_stored action heads across all learner types). Storing poison does not hurt until eaten.",
+        "selection": "Enables caching surplus food when full or during bountiful periods for later use during lean stretches or while hiding from predators.",
+    },
+}
 SINGLE_KINDS = ("instinct", "adaptive", "predictive")
 CONDITIONS = json.loads(files("evolab").joinpath("conditions.json").read_text(encoding="utf-8"))
 PARAMETERS = json.loads(files("evolab").joinpath("parameters.json").read_text(encoding="utf-8"))
@@ -88,6 +116,8 @@ RESET_ONLY_KEYS = (
     "environment",
     "rock_count",
     "season_steps",
+    "predators",
+    "storage_cap",
     *CONDITIONS,
     *BUILTIN_KINDS,
     "custom",
@@ -149,10 +179,32 @@ class Settings(Model):
     frozen: bool = False
     memory: bool = False
     evolve_sensors: bool = False
+    abundance: Abundance = "balanced"
+    predators: int = Field(default=0, ge=0, le=6)
+    storage_cap: int = Field(default=0, ge=0, le=8)
+
+    @property
+    def motor_outputs(self) -> int:
+        return 5 if self.storage_cap > 0 else OUTPUTS
 
     @property
     def outputs(self) -> int:
-        return OUTPUTS + (self.signs + 1 if self.signs else 0)
+        return self.motor_outputs + (self.signs + 1 if self.signs else 0)
+
+    @property
+    def apex_actions(self) -> int:
+        return self.motor_outputs
+
+    @property
+    def effective_food_cap(self) -> int:
+        if self.food == 0:
+            return 0
+        mult = ABUNDANCE_SCALE[self.abundance][0]
+        return min(300, max(1, round(self.food * mult)))
+
+    @property
+    def effective_regen(self) -> float:
+        return self.regen * ABUNDANCE_SCALE[self.abundance][1]
 
     signs: Literal[0, 3, 30] = 0
 
@@ -161,7 +213,13 @@ class Settings(Model):
         return (
             self.signs
             + input_count(self.environment)
-            + 3 * (int(self.poison_rate > 0 and self.environment != "veil") + self.memory)
+            + 3
+            * (
+                int(self.poison_rate > 0 and self.environment != "veil")
+                + self.memory
+                + int(self.predators > 0)
+            )
+            + int(self.storage_cap > 0)
         )
 
     def scaled(self) -> Settings:
@@ -194,7 +252,7 @@ class Settings(Model):
     @classmethod
     def explain_keys(cls) -> list[str]:
         """All valid parameter, condition and brain keys accepted by explain()."""
-        keys = [*PARAMETERS, *CONDITIONS, *BUILTIN_KINDS, "apex"]
+        keys = [*PARAMETERS, *CONDITIONS, *EXTRA_GUIDES, *BUILTIN_KINDS, "apex"]
         for kind, model_cls in (
             ("instinct", InstinctConfig),
             ("adaptive", AdaptiveConfig),
@@ -288,9 +346,27 @@ class Settings(Model):
                 f"Effect: {info['selection']}"
             )
 
+        def fmt_extra(key: str):
+            info = EXTRA_GUIDES[key]
+            val = getattr(self, key)
+            if key == "abundance":
+                limits = "lean, balanced or bountiful, live knob"
+                setting = str(val)
+            else:
+                field = fields[key]
+                limits = f"range {field['minimum']:g} to {field['maximum']:g}, set at reset"
+                setting = f"{val:g}"
+            return (
+                f"{key} = {setting}  ({info['label']}, {limits})\n"
+                f"{info['effect']}\n"
+                f"Over generations: {info['selection']}"
+            )
+
         if name is None:
             for key in controls:
                 sections.append(fmt_top(key))
+            for key in EXTRA_GUIDES:
+                sections.append(fmt_extra(key))
             for kind in BUILTIN_KINDS:
                 for field_name in type(getattr(self, kind)).model_fields:
                     sections.append(fmt_brain(kind, field_name))
@@ -298,6 +374,8 @@ class Settings(Model):
                 sections.append(fmt_apex(field_name))
         elif name in controls:
             sections.append(fmt_top(name))
+        elif name in EXTRA_GUIDES:
+            sections.append(fmt_extra(name))
         elif name in BUILTIN_KINDS:
             for field_name in type(getattr(self, name)).model_fields:
                 sections.append(fmt_brain(name, field_name))
@@ -349,6 +427,17 @@ class Food(Model):
     heading: float = Field(default=0, ge=-math.tau, le=math.tau)
 
 
+class Predator(Model):
+    id: int = Field(ge=1)
+    pos: Point
+    heading: float = Field(ge=-math.tau, le=math.tau)
+    speed: float = Field(default=1.45, ge=0, le=3)
+    chasing: bool = False
+    target_id: int | None = None
+    lose_timer: int = Field(default=0, ge=0, le=30)
+    cooldown: int = Field(default=0, ge=0, le=120)
+
+
 class Swimmer(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="forbid", arbitrary_types_allowed=True)
 
@@ -370,6 +459,7 @@ class Swimmer(BaseModel):
     sight: float = Field(default=SIGHT, ge=60, le=210)
     spread: float = Field(default=60, ge=20, le=110)
     memory: tuple[float, float, float] = (0, 0, 0)
+    pouch: list[tuple[FoodKind, float]] = Field(default_factory=list, max_length=8)
     voice: signals.Voice | None = None
     parent: evidence.Origin | None = None
     samples: list[evidence.Sample] = Field(default_factory=list, max_length=74)
@@ -396,6 +486,7 @@ class State(Model):
     meals: int = Field(default=0, ge=0)
     next_id: int = Field(default=1, ge=1)
     swimmers: list[Swimmer] = Field(default_factory=list, max_length=CAP)
+    predators: list[Predator] = Field(default_factory=list, max_length=6)
     food: list[Food] = Field(default_factory=list, max_length=300)
     spore_meals: int = Field(default=0, ge=0)
     poison_meals: int = Field(default=0, ge=0)
@@ -419,8 +510,10 @@ class State(Model):
             or max(ids, default=0) >= self.next_id
         ):
             raise ValueError("Invalid swimmer IDs")
-        if len(self.food) > self.settings.food:
+        if len(self.food) > self.settings.effective_food_cap:
             raise ValueError("Food exceeds capacity")
+        if len(self.predators) != self.settings.predators and len(self.predators) != 0:
+            raise ValueError("Predator count does not match settings")
         env = self.settings.environment
         rocks = reef(env, self.settings.rock_count)
         extra_brains = (info.context or {}).get("brains") if info.context else None
@@ -469,9 +562,11 @@ class State(Model):
                         s.brain,
                         inputs=self.settings.inputs,
                         cfg=acfg,
+                        outputs=self.settings.apex_actions,
                     )
                 elif not isinstance(s.brain, ApexBrain) or (
                     s.brain.inputs != self.settings.inputs
+                    or s.brain.outputs != self.settings.apex_actions
                     or s.brain.hidden != tuple(acfg.hidden)
                     or s.brain.frame_stack != acfg.frame_stack
                 ):
@@ -493,6 +588,7 @@ class State(Model):
 
             if (
                 not clear(s.pos, rocks, RADIUS)
+                or len(s.pouch) > self.settings.storage_cap
                 or (not self.settings.evolve_sensors and (s.sight != SIGHT or s.spread != 60))
                 or any(
                     not (-1 if self.settings.environment == "veil" and i < 2 else 0) <= v <= 1
@@ -528,7 +624,7 @@ class World:
         self.state = State(settings=settings)
         self.device = resolve_device(device)
         self.rng = np.random.default_rng(self.state.settings.seed)
-        self.refill(self.state.settings.food)
+        self.refill(self.state.settings.effective_food_cap)
         self._populate_initial()
 
     def _populate_initial(self):
@@ -563,6 +659,30 @@ class World:
         for cname, c_cfg in settings.custom.items():
             for _ in range(c_cfg.count):
                 self.add(cname)
+        for pid in range(1, settings.predators + 1):
+            pos = self._spawn_predator_point()
+            self.state.predators.append(
+                Predator(
+                    id=pid,
+                    pos=pos,
+                    heading=float(self.rng.uniform(-math.pi, math.pi)),
+                )
+            )
+
+    def _spawn_predator_point(self) -> Point:
+        best: Point | None = None
+        best_dist = -1.0
+        for _ in range(16):
+            pt = self.spawn_point(56)
+            if not self.state.swimmers:
+                return pt
+            d = min(math.dist(pt, s.pos) for s in self.state.swimmers)
+            if d >= 200.0:
+                return pt
+            if d > best_dist:
+                best_dist = d
+                best = pt
+        return best or self.spawn_point(56)
 
     @property
     def rocks(self):
@@ -572,7 +692,10 @@ class World:
     @property
     def food_values(self):
         cfg = self.state.settings
-        algae, spores = cfg.nutrition, cfg.spore_energy
+        meal_mult = ABUNDANCE_SCALE[cfg.abundance][2]
+        algae, spores = cfg.nutrition * meal_mult, cfg.spore_energy * meal_mult
+        if meal_mult != 1.0:
+            algae, spores = round(algae, 2), round(spores, 2)
         if cfg.environment in ("seasonal", "arena") and self.state.season % 2 == 0:
             algae, spores = spores, algae
         values = {"algae": algae, "spores": spores}
@@ -609,7 +732,11 @@ class World:
 
     def report(self, swimmer_id: int | None = None) -> dict:
         """Compare a living or recently deceased swimmer with its birth policy."""
-        return evidence.report(self, swimmer_id)
+        data = evidence.report(self, swimmer_id)
+        apex_data = self.apex_telemetry()
+        if apex_data is not None:
+            data["apex"] = apex_data
+        return data
 
     @classmethod
     def restore(
@@ -650,8 +777,10 @@ class World:
         for s in state.swimmers:
             if isinstance(s.brain, ApexBrain):
                 s.brain.sync_lr(updated.apex.lr)
-        del state.food[updated.food :]
-        self.refill(max(0, updated.food - old.food))
+        cap = updated.effective_food_cap
+        old_cap = old.effective_food_cap
+        del state.food[cap:]
+        self.refill(max(0, cap - max(len(state.food), old_cap)))
 
     def spawn_point(self, margin):
         rocks = self.rocks
@@ -685,10 +814,10 @@ class World:
             raise ValueError("This food is disabled")
         if not clear(point, self.rocks, 6):
             raise ValueError("Place food in open water")
-        if not self.state.settings.food:
+        if not self.state.settings.effective_food_cap:
             raise ValueError("Increase food capacity before placing food")
         item = self.make_food(point, kind)
-        if len(self.state.food) >= self.state.settings.food:
+        if len(self.state.food) >= self.state.settings.effective_food_cap:
             self.state.food.pop(0)
         self.state.food.append(item)
 
@@ -701,7 +830,9 @@ class World:
         if kind == "hybrid":
             return HybridBrain.create(self.rng, cfg.inputs, cfg.hybrid, outputs=cfg.outputs)
         if kind == "apex":
-            return ApexBrain.create(self.rng, cfg.inputs, cfg.apex, device=self.device)
+            return ApexBrain.create(
+                self.rng, cfg.inputs, cfg.apex, device=self.device, outputs=cfg.apex_actions
+            )
         if kind in cfg.custom:
             c_cfg = cfg.custom[kind]
             brain_name = c_cfg.brain or kind
@@ -802,14 +933,25 @@ class World:
             sensors.extend(food_signal("poison"))
         if cfg.memory:
             sensors.extend(np.array([s.memory for s in swimmers]).T)
+        if cfg.predators:
+            pred_pts = np.asarray([p.pos for p in self.state.predators]).reshape(-1, 2)
+            pred_delta = (
+                self.offsets(pred_pts, pos) if len(pred_pts) else np.empty((len(pos), 0, 2))
+            )
+            sensors.extend(
+                directional_signals(pos, headings, pred_pts, rocks, ranges, bearings, pred_delta)
+            )
+        if cfg.storage_cap:
+            sensors.append([len(s.pouch) / cfg.storage_cap for s in swimmers])
         if cfg.signs:
             sensors.extend(signals.readings(self).T)
         return np.column_stack(sensors)
 
     def update_memory(self, inputs):
         cfg = self.state.settings
-        if cfg.signs:
-            inputs = inputs[:, : -cfg.signs]
+        tail = cfg.signs + 3 * int(cfg.predators > 0) + int(cfg.storage_cap > 0)
+        if tail:
+            inputs = inputs[:, :-tail]
         peak = inputs[:, :3]
         if cfg.environment not in ("pond", "veil"):
             peak = np.maximum(peak, inputs[:, 6:9])
@@ -822,7 +964,11 @@ class World:
         """Read-only network inspection (consumes no randomness)."""
         index = self.state.swimmers.index(swimmer)
         inputs = self.observe()[index]
-        if isinstance(swimmer.brain, (MLPBrain, HybridBrain, ApexBrain)):
+        if isinstance(swimmer.brain, (MLPBrain, HybridBrain)):
+            return swimmer.brain.inspect_dict(
+                inputs, self.device, motor_outputs=self.state.settings.motor_outputs
+            )
+        if isinstance(swimmer.brain, ApexBrain):
             return swimmer.brain.inspect_dict(inputs, self.device)
         return swimmer.brain.inspect(inputs, device=self.device)
 
@@ -1456,8 +1602,22 @@ class World:
             reward_expr,
             "y = r + γ (1 − d) (min_j Q̄_j(s', a') − α log π(a' | s'))",
             "L_Q = MSE(Q₁, y) + MSE(Q₂, y),  L_π = E[α log π(a | s) − min_j Q_j(s, a)]",
-            f"Replay: {brain.buffer.size}/{brain.buffer.capacity} · updates: {brain.updates} · episode {brain.episode}",
+            (
+                f"Replay: {brain.buffer.size}/{brain.buffer.capacity} · updates: {brain.updates} · "
+                f"gen {brain.episode} · device: {brain.device.upper()}"
+            ),
         ]
+        if self.state.settings.storage_cap > 0:
+            pouch_text = ", ".join(k for k, _ in swimmer.pouch) if swimmer.pouch else "empty"
+            learning_lines.append(
+                f"Pouch: {len(swimmer.pouch)}/{self.state.settings.storage_cap} ({pouch_text}) · "
+                f"stored {brain.episode_stored} · ate pouch {brain.episode_ate_stored}"
+            )
+        if self.state.settings.predators > 0:
+            learning_lines.append(
+                f"Predators: {self.state.settings.predators} · escapes {brain.episode_predator_escapes} · "
+                f"bites {brain.episode_predator_hits} · collisions {brain.episode_collisions}"
+            )
         terms: dict[str, dict[str, str]] = {
             "s_t": {
                 "name": "Stacked state",
@@ -1466,8 +1626,18 @@ class World:
             },
             "a": {
                 "name": "Squashed action",
-                "meaning": "Continuous turn, thrust and eat command sampled from squashed Gaussian policy",
-                "value": f"turn {info['outputs'][0]:+.2f}, thrust {info['outputs'][1]:+.2f}, eat {info['outputs'][2]:+.2f}",
+                "meaning": (
+                    "Continuous turn, thrust, eat, store and eat_stored command"
+                    if brain.outputs == 5
+                    else "Continuous turn, thrust and eat command sampled from squashed Gaussian policy"
+                ),
+                "value": (
+                    f"turn {info['outputs'][0]:+.2f}, thrust {info['outputs'][1]:+.2f}, "
+                    f"eat {info['outputs'][2]:+.2f}, store {info['outputs'][3]:+.2f}, "
+                    f"pouch {info['outputs'][4]:+.2f}"
+                    if len(info["outputs"]) >= 5
+                    else f"turn {info['outputs'][0]:+.2f}, thrust {info['outputs'][1]:+.2f}, eat {info['outputs'][2]:+.2f}"
+                ),
             },
             "Q(s, a)": {
                 "name": "Clipped twin Q-value",
@@ -1509,7 +1679,7 @@ class World:
         }
         terms.update(shared_terms)
         arch = (
-            f"SAC {brain.state_dim} → {' → '.join(map(str, brain.hidden))} → {OUTPUTS} "
+            f"SAC {brain.state_dim} → {' → '.join(map(str, brain.hidden))} → {brain.outputs} "
             f"(×3 nets, stack {brain.frame_stack})"
         )
         return {
@@ -1608,6 +1778,97 @@ class World:
             item.pos = point
             item.heading = heading % math.tau
 
+    def _step_predators(self) -> dict[int, float]:
+        """Advance patrolling/chasing predators with rock-occluded line of sight."""
+        state = self.state
+        cfg = state.settings
+        damages: dict[int, float] = {}
+        if not state.predators:
+            return damages
+        rocks = self.rocks
+        sight = PREDATOR_SIGHT * (0.55 if self.night else 1.0)
+        swimmers = state.swimmers
+        for p in state.predators:
+            if p.cooldown > 0:
+                p.cooldown -= 1
+            seen_swimmer: Swimmer | None = None
+            best_d = sight
+            if p.cooldown == 0 and swimmers:
+                for s in swimmers:
+                    dx = s.pos[0] - p.pos[0]
+                    if cfg.environment == "tidal":
+                        dx -= WIDTH * round(dx / WIDTH)
+                    dy = s.pos[1] - p.pos[1]
+                    d = math.hypot(dx, dy)
+                    if d >= best_d:
+                        continue
+                    ang = math.atan2(dy, dx)
+                    rel = math.atan2(math.sin(ang - p.heading), math.cos(ang - p.heading))
+                    if (abs(rel) <= PREDATOR_HALF_CONE or d < 42.0) and line_of_sight(
+                        p.pos, s.pos, rocks
+                    ):
+                        best_d = d
+                        seen_swimmer = s
+
+            if seen_swimmer is not None:
+                p.chasing = True
+                p.target_id = seen_swimmer.id
+                p.lose_timer = 20
+                dx = seen_swimmer.pos[0] - p.pos[0]
+                if cfg.environment == "tidal":
+                    dx -= WIDTH * round(dx / WIDTH)
+                dy = seen_swimmer.pos[1] - p.pos[1]
+                desired = math.atan2(dy, dx)
+                diff = math.atan2(math.sin(desired - p.heading), math.cos(desired - p.heading))
+                p.heading += max(-0.11, min(0.11, diff))
+                p.speed = 0.85 * p.speed + 0.15 * 2.35
+                if isinstance(seen_swimmer.brain, ApexBrain):
+                    seen_swimmer.brain.episode_predator_chases += 1
+            elif p.chasing and p.lose_timer > 0:
+                p.lose_timer -= 1
+                p.speed = 0.88 * p.speed + 0.12 * 1.85
+                if p.lose_timer == 0:
+                    escaped_id = p.target_id
+                    p.chasing = False
+                    p.target_id = None
+                    for s in swimmers:
+                        if s.id == escaped_id and isinstance(s.brain, ApexBrain):
+                            s.brain.episode_predator_escapes += 1
+            else:
+                p.chasing = False
+                p.target_id = None
+                p.heading += float(self.rng.normal(0.0, 0.05))
+                p.speed = 0.90 * p.speed + 0.10 * 1.45
+
+            x = p.pos[0] + math.cos(p.heading) * p.speed
+            y = p.pos[1] + math.sin(p.heading) * p.speed
+            if cfg.environment == "tidal":
+                x = (x + current(p.pos[1], cfg.current_speed)) % WIDTH
+            elif x < RADIUS or x > WIDTH - RADIUS:
+                p.heading = math.pi - p.heading
+                x = min(WIDTH - RADIUS, max(RADIUS, x))
+            if y < RADIUS or y > HEIGHT - RADIUS:
+                p.heading = -p.heading
+            p.pos = (x, min(HEIGHT - RADIUS, max(RADIUS, y)))
+            if rocks:
+                p.pos, p.heading = bounce(p.pos, p.heading, rocks)
+            p.heading %= math.tau
+
+            if p.cooldown == 0:
+                for s in swimmers:
+                    if math.dist(p.pos, s.pos) < 18.0:
+                        s.energy -= PREDATOR_DAMAGE
+                        damages[s.id] = damages.get(s.id, 0.0) + PREDATOR_DAMAGE
+                        if isinstance(s.brain, ApexBrain):
+                            s.brain.episode_predator_hits += 1
+                        p.cooldown = 80
+                        p.chasing = False
+                        p.target_id = None
+                        p.lose_timer = 0
+                        p.heading = (p.heading + math.pi) % math.tau
+                        break
+        return damages
+
     def step(self):
         state = self.state
         cfg = state.settings
@@ -1618,8 +1879,8 @@ class World:
             state.season_age += 1
             if state.season_age >= cfg.season_steps:
                 self.change_season()
-        missing = cfg.food - len(state.food)
-        if missing and self.rng.random() < cfg.regen / 20:
+        missing = cfg.effective_food_cap - len(state.food)
+        if missing > 0 and self.rng.random() < cfg.effective_regen / 20:
             self.refill(1)
         swimmers = state.swimmers
         inputs = self.observe()
@@ -1631,7 +1892,8 @@ class World:
                 self.change_season()
             return
 
-        noise = self.rng.standard_normal((len(swimmers), OUTPUTS)).astype(np.float32)
+        motor = cfg.motor_outputs
+        noise = self.rng.standard_normal((len(swimmers), motor)).astype(np.float32)
         if cfg.signs:
             extra = signals.noise(cfg.seed, state.tick, len(swimmers), cfg.signs)
             noise = np.column_stack((noise, extra))
@@ -1707,18 +1969,22 @@ class World:
                         swimmers[i].brain.on_next_observation(inputs[i], device=self.device)
                 c_cfg = cfg.custom[kind]
                 brain_cls = self.brains[c_cfg.brain or kind]
-                logits[idx, :3] = brain_cls.decide_batch(
-                    group_brains, inputs[idx], device=self.device
-                )
+                c_out = brain_cls.decide_batch(group_brains, inputs[idx], device=self.device)
+                if c_out.shape[1] == motor:
+                    logits[idx, :motor] = c_out
+                else:
+                    logits[idx, :3] = c_out[:, :3]
+                    if motor > 3:
+                        logits[idx, 3:motor] = -2.0
 
         if cfg.memory and cfg.environment != "veil":
             self.update_memory(inputs)
         noisy = logits + noise * NOISE
-        actions = np.tanh(noisy[:, :3])
+        actions = np.tanh(noisy[:, :motor])
         for i, act in apex_actions.items():
-            actions[i] = act
+            actions[i] = act[:motor]
         if cfg.signs:
-            signals.record(self, inputs, noisy[:, 3:])
+            signals.record(self, inputs, noisy[:, motor:])
 
         step_costs = np.empty(len(swimmers), dtype=float)
         hits = np.zeros(len(swimmers), dtype=bool)
@@ -1727,30 +1993,56 @@ class World:
             if cfg.environment == "veil" and cfg.memory:
                 s.memory = (s.memory[0], s.memory[1], s.memory[2] * 0.99)
             hits[i] = self.move(s, actions[i])
+            if hits[i] and isinstance(s.brain, ApexBrain):
+                s.brain.episode_collisions += 1
             cost = self.step_cost_breakdown(s)["total"]
             s.energy -= cost
             step_costs[i] = cost
 
+        predator_damage = self._step_predators()
+
         meal_gains: list[float | None] = [None] * len(swimmers)
+        apex_energy_gains = np.zeros(len(swimmers), dtype=float)
         if state.food:
             delta = self.offsets(
                 np.array([f.pos for f in state.food]), np.array([s.pos for s in swimmers])
             )
             distances = np.sum(delta**2, axis=-1)
             consumed = set()
-            contenders = np.flatnonzero((distances.min(axis=1) < 15**2) & (actions[:, 2] > 0))
+            wants_interact = actions[:, 2] > 0
+            if cfg.storage_cap > 0 and motor >= 4:
+                for i, s in enumerate(swimmers):
+                    if actions[i, 3] > 0 and len(s.pouch) < cfg.storage_cap:
+                        wants_interact[i] = True
+            contenders = np.flatnonzero((distances.min(axis=1) < 15**2) & wants_interact)
             for i in self.rng.permutation(contenders):
                 target = int(distances[i].argmin())
                 if target in consumed:
                     continue
-                consumed.add(target)
                 s = swimmers[i]
-                state.meals += 1
-                s.meals += 1
-                s.last_meal = state.tick
+                wants_store = (
+                    cfg.storage_cap > 0
+                    and motor >= 4
+                    and actions[i, 3] > 0
+                    and len(s.pouch) < cfg.storage_cap
+                    and (actions[i, 2] <= 0 or actions[i, 3] > actions[i, 2])
+                )
+                consumed.add(target)
                 kind = state.food[target].kind
                 if cfg.environment == "veil" and self.toxic_at(state.food[target].pos[0]):
                     kind = "poison"
+                gain = float(values[kind])
+                if wants_store:
+                    # Storing any food (including poison) takes effect silently; poison only hurts when eaten.
+                    s.pouch.append((kind, gain))
+                    if isinstance(s.brain, ApexBrain):
+                        s.brain.episode_stored += 1
+                        if kind == "poison":
+                            s.brain.episode_stored_poisons += 1
+                    continue
+                state.meals += 1
+                s.meals += 1
+                s.last_meal = state.tick
                 if kind == "spores":
                     state.spore_meals += 1
                     s.spore_meals += 1
@@ -1758,17 +2050,20 @@ class World:
                     state.poison_meals += 1
                     s.poison_meals += 1
                     s.last_poison = state.tick
-                gain = float(values[kind])
                 if cfg.environment == "veil" and cfg.memory:
                     s.memory = (min(gain, 200 - s.energy) / 60, s.memory[0], 1.0)
+                before_e = s.energy
                 s.energy = min(200.0, s.energy + gain)
                 meal_gains[i] = gain
                 if isinstance(s.brain, ApexBrain):
-                    s.brain.episode_meals += 1
-                    if kind == "spores":
-                        s.brain.episode_spores += 1
-                    elif kind == "poison":
+                    # Reward only actual energy gained (0 if already full) so non-eating emerges naturally.
+                    apex_energy_gains[i] += (s.energy - before_e) if gain > 0 else gain
+                    if kind == "poison":
                         s.brain.episode_poisons += 1
+                    else:
+                        s.brain.episode_meals += 1
+                        if kind == "spores":
+                            s.brain.episode_spores += 1
                 if cfg.frozen:
                     continue
                 if s.kind == "adaptive":
@@ -1778,14 +2073,51 @@ class World:
             for target in sorted(consumed, reverse=True):
                 state.food.pop(target)
 
+        # Eat from storage pouch (action head 4) across ALL learner types — stashed poison hurts when eaten.
+        if cfg.storage_cap > 0 and motor >= 5:
+            for i, s in enumerate(swimmers):
+                if actions[i, 4] > 0 and s.pouch:
+                    st_kind, st_val = s.pouch.pop(0)
+                    state.meals += 1
+                    s.meals += 1
+                    s.last_meal = state.tick
+                    if st_kind == "spores":
+                        state.spore_meals += 1
+                        s.spore_meals += 1
+                    elif st_kind == "poison":
+                        state.poison_meals += 1
+                        s.poison_meals += 1
+                        s.last_poison = state.tick
+                    if cfg.environment == "veil" and cfg.memory:
+                        s.memory = (min(st_val, 200 - s.energy) / 60, s.memory[0], 1.0)
+                    before_e = s.energy
+                    s.energy = min(200.0, s.energy + st_val)
+                    meal_gains[i] = (meal_gains[i] or 0.0) + st_val
+                    if isinstance(s.brain, ApexBrain):
+                        apex_energy_gains[i] += (s.energy - before_e) if st_val > 0 else st_val
+                        s.brain.episode_ate_stored += 1
+                        if st_kind == "poison":
+                            s.brain.episode_poisons += 1
+                        else:
+                            s.brain.episode_meals += 1
+                            if st_kind == "spores":
+                                s.brain.episode_spores += 1
+                    elif not cfg.frozen:
+                        if s.kind == "adaptive":
+                            s.brain.reward_meal(st_val, cfg.adaptive.rate)
+                        elif s.kind == "hybrid" and cfg.hybrid.learner == "adaptive":
+                            s.brain.reward_meal(st_val, cfg.hybrid.rate)
+
         if cfg.environment == "veil" and state.season_age >= cfg.season_steps:
             self.change_season()
         for i, s in enumerate(swimmers):
             gain_val = meal_gains[i] or 0.0
-            step_reward = gain_val - step_costs[i]
+            dmg = predator_damage.get(s.id, 0.0)
+            step_reward = gain_val - step_costs[i] - dmg
             if s.kind == "apex":
+                apex_step_reward = float(apex_energy_gains[i]) - step_costs[i] - dmg
                 comps = np.zeros(NUM_COMPONENTS, dtype=np.float32)
-                comps[0] = float(step_reward / ENERGY_REWARD_SCALE)
+                comps[0] = float(apex_step_reward / ENERGY_REWARD_SCALE)
                 comps[1] = 0.0
                 comps[2] = 1.0
                 comps[3] = float(self._edible_potential(inputs[i]))
@@ -1793,7 +2125,7 @@ class World:
                 comps[5] = 1.0 if hits[i] else 0.0
                 comps[6] = float(0.5 * (actions[i, 0] ** 2 + actions[i, 1] ** 2))
                 s.brain.pending_state = apex_states[i]
-                s.brain.pending_action = actions[i].astype(np.float32, copy=True)
+                s.brain.pending_action = apex_actions[i].astype(np.float32, copy=True)
                 s.brain.pending_comps = comps
                 continue
             if cfg.frozen:
@@ -1825,6 +2157,8 @@ class World:
                         frozen=cfg.frozen,
                     )
                     s.brain.complete_episode(state.tick)
+                    if not cfg.frozen and cfg.apex.respawn_mutation > 0.0:
+                        s.brain.mutate_actor(self.rng, cfg.apex.respawn_mutation)
                     state.deaths += 1
                     state.energy_deaths += 1
                     s.pos = self.spawn_point(46)
@@ -1833,6 +2167,7 @@ class World:
                     s.energy = 110.0
                     s.age = 0
                     s.memory = (0.0, 0.0, 0.0)
+                    s.pouch = []
                     s.generation += 1
                     s.samples = [evidence.sample(s)]
                 state.swimmers.append(s)

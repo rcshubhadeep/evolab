@@ -95,7 +95,7 @@ class Lab:
             case "place":
                 if not clear(cmd.point, world.rocks, 6):
                     return {"error": "Choose open water outside the rocks."}
-                if not state.settings.food:
+                if not state.settings.effective_food_cap:
                     return {"error": "Increase food capacity before placing food."}
                 world.place(cmd.point, cmd.food_kind)
             case "season":
@@ -190,6 +190,7 @@ class Lab:
                 | ({"sent": s.voice.sent, "heard": s.voice.heard} if s.voice else {})
                 for s in swimmers
             ],
+            "predators": [p.model_dump() for p in state.predators],
             "selected": self.selected,
             "brain": self.world.inspect(chosen) if chosen else None,
             "equations": self.world.equations(chosen) if chosen else None,

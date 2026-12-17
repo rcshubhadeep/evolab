@@ -51,6 +51,7 @@ WebSocket frames (`frame["presets"]`), and the Python helpers
 | `night-reef` | [Night Reef](../configs/night-reef.json) | `archipelago` | Archipelago with 15% poison, 200-step day/night cycles and 16-unit ReLU brains at full costs. |
 | `signals-10x` | [Seasonal Lagoon · 10× Signals](../configs/signals-10x.json) | `seasonal` | Four founders with 80-unit layers and 30 free signs plus silence at standard costs. |
 | `veil-10x` | [Veil Basin · 10×](../configs/veil-10x.json) | `veil` | Four founders, 80+40 pathways, hidden toxic bloom and 30 signs at full costs and update rates. |
+| `arena` | [Apex Arena · Solo Deep RL](../configs/arena.json) | `arena` | One persistent SAC mind (`[128, 128]` + replay buffer), 2 line-of-sight predators, 4-slot food storage pouch (5 actions), 3-stop `abundance` supply, live zero-gated reward knobs and `respawn_mutation`. |
 
 ### Adding your own presets without writing code
 
@@ -122,13 +123,16 @@ uv run evolab inspect --load pred.json --id 1
 uv run evolab inspect --load pred.json --id 1 --json
 ```
 
-Override starting counts with `--instinct`, `--adaptive`, `--predictive`, `--hybrid`, or
-`--each N` (total limit 96):
+Override starting counts with `--instinct`, `--adaptive`, `--predictive`, `--hybrid`, `--apex`, or
+`--each N` (total limit 96), or override any setting or live knob with repeatable `--set KEY=VALUE`
+(including on `--load` snapshots to introduce knobs mid-training):
 
 ```sh
 uv run evolab run --predictive 10 --adaptive 5 --instinct 5 --steps 500
 uv run evolab run --each 6 --steps 500
-uv run evolab run --load reef.json --steps 50 --save reef-150.json
+uv run evolab run --preset arena --steps 1000 --set abundance=bountiful --save apex.json
+uv run evolab run --load apex.json --set abundance=lean --set apex.rewards.novelty_bonus=0.25 --steps 1000 --save apex2.json
+uv run evolab inspect --load apex2.json --report
 ```
 
 Use `--frozen` with a new built-in population to turn off lifetime updates.

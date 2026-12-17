@@ -213,7 +213,7 @@ WebSocket API (`frame["presets"]`, `{"op":"reset","preset":...}`), and Python
 | --- | --- | --- |
 | **Easy** | Forgiving energy budgets and steadier worlds for observing baseline dynamics. | `pond`, `seasonal-moderate`, `signals`, `night-reef-low-cost`, `veil-10x-low-cost` |
 | **Medium** | Balanced selection pressure with obstacles, currents, shifting seasons, or larger brains. | `archipelago`, `seasonal`, `tidal`, `predictive`, `hybrid`, `veil` |
-| **Hard** | Harsh conditions, tight energy budgets, or demanding 10× networks where lineages can collapse. | `conditions`, `night-reef`, `signals-10x`, `veil-10x` |
+| **Hard** | Harsh conditions, tight energy budgets, or demanding 10× / solo RL setups where lineages can collapse. | `conditions`, `night-reef`, `signals-10x`, `veil-10x`, `arena` |
 
 You can add your own presets to any mode **without writing code**:
 
@@ -228,7 +228,24 @@ You can add your own presets to any mode **without writing code**:
 uv run evolab presets
 uv run evolab presets --mode hard
 uv run evolab run --preset night-reef-low-cost --steps 1000
+uv run evolab run --preset arena --steps 2000 --set abundance=bountiful --save apex-mid.json
+uv run evolab run --load apex-mid.json --set abundance=lean --set apex.rewards.forage_shaping=0.4 --steps 2000 --save apex-end.json
+uv run evolab inspect --load apex-end.json --report
 ```
+
+## Solo Deep-RL Arena (`arena`)
+
+**Apex Arena · Solo Deep RL** (`--preset arena`, under **Hard mode**) runs one
+persistent PyTorch **Soft Actor-Critic (SAC)** mind (`[128, 128]` LayerNorm +
+SiLU actor & twin critics, 4-frame sensor stack, component replay buffer) in an
+island + seasonal arena with:
+
+- **Patrolling/chasing predators** with rock-occluded line of sight (`predators = 2`, 3 directional predator sensors; ducking behind rocks breaks lock).
+- **Food storage pouch** (`storage_cap = 4`, 5 continuous actions: `turn`, `thrust`, `eat`, `store`, `eat_stored`). Storing poison does not hurt until eaten from the pouch, and eating edible food when full yields zero reward so non-eating emerges naturally.
+- **3-stop live season supply slider** (`abundance`: `lean`, `balanced`, `bountiful`) with mild non-extreme multipliers.
+- **Zero-gated live reward & RL knobs** (`apex.rewards.*`, `lr`, `gamma`, `tau`, `train_every`, `updates_per_step`, `batch_size`, `learning_starts`, `respawn_mutation`, `auto_alpha` / `alpha`) — changeable mid-run identically via the UI sidebar, WebSocket `config`, Python `world.configure()`, or CLI `--set KEY=VALUE`.
+- **6-chart Learning dashboard** (lifespan over generations, food vs. poison, storing behavior, predator escapes vs. bites, collisions, return & Q-value) available in **Learning** in the browser and via `evolab inspect --report` / `{"op":"report"}`.
+- **Auto GPU detection:** `--device auto` (the default) uses CUDA automatically when available, with `--device cpu` and `--device cuda` as explicit overrides.
 
 See the [CLI, WebSocket, and Python guide](docs/worlds.md) for the full preset
 table, wrapped JSON schema, and WebSocket `register_preset` message.

@@ -422,7 +422,9 @@ class MLPBrain:
         self.pending_reward = float(reward)
         self.has_prev = True
 
-    def inspect_dict(self, inputs: np.ndarray, device: str = "cpu") -> dict[str, Any]:
+    def inspect_dict(
+        self, inputs: np.ndarray, device: str = "cpu", motor_outputs: int = OUTPUTS
+    ) -> dict[str, Any]:
         x = np.asarray(inputs, dtype=np.float32).reshape(1, -1)
         hiddens, logits, val = _infer_single(self, x, device)
         layer_acts = [h[0].tolist() for h in hiddens]
@@ -433,13 +435,16 @@ class MLPBrain:
             dst_muted = self.muted[idx] if idx < len(self.muted) else None
             connections.append(
                 _top_connections(
-                    all_acts[idx], w if dst_muted is not None else w[:, :3], src_muted, dst_muted
+                    all_acts[idx],
+                    w if dst_muted is not None else w[:, :motor_outputs],
+                    src_muted,
+                    dst_muted,
                 )
             )
         return {
             "inputs": x[0].tolist(),
             "layers": layer_acts,
-            "outputs": np.tanh(logits[0, :3]).tolist(),
+            "outputs": np.tanh(logits[0, :motor_outputs]).tolist(),
             "muted": [list(m) for m in self.muted],
             "activation": self.activation,
             "connections": connections,
@@ -674,17 +679,19 @@ class HybridBrain:
         if self.learner_kind == "predictive":
             self.learner.record_step_reward(reward)
 
-    def inspect_dict(self, inputs: np.ndarray, device: str = "cpu") -> dict[str, Any]:
+    def inspect_dict(
+        self, inputs: np.ndarray, device: str = "cpu", motor_outputs: int = OUTPUTS
+    ) -> dict[str, Any]:
         x = np.asarray(inputs, dtype=np.float32).reshape(1, -1)
         _, inst_logits, _ = _infer_single(self.instinct, x, device)
         _, learn_logits, _ = _infer_single(self.learner, x, device)
         combined = inst_logits[0] + self.beta * learn_logits[0]
-        inst_info = self.instinct.inspect_dict(x[0], device)
-        learn_info = self.learner.inspect_dict(x[0], device)
+        inst_info = self.instinct.inspect_dict(x[0], device, motor_outputs=motor_outputs)
+        learn_info = self.learner.inspect_dict(x[0], device, motor_outputs=motor_outputs)
         return {
             "inputs": x[0].tolist(),
             "layers": [*inst_info["layers"], *learn_info["layers"]],
-            "outputs": np.tanh(combined[:3]).tolist(),
+            "outputs": np.tanh(combined[:motor_outputs]).tolist(),
             "muted": [list(m) for m in self.muted],
             "activation": f"{self.instinct.activation} + {self.learner.activation}",
             "connections": [],
@@ -1061,8 +1068,13 @@ class CustomBrain(ABC):
             for i, b in enumerate(brains)
         ]
         out = np.stack(rows, axis=0)
-        if out.shape != (len(brains), OUTPUTS) or not np.isfinite(out).all():
-            raise ValueError(f"{cls.__name__}.decide must return 3 finite floats")
+        if (
+            out.ndim != 2
+            or out.shape[0] != len(brains)
+            or out.shape[1] not in (OUTPUTS, 5)
+            or not np.isfinite(out).all()
+        ):
+            raise ValueError(f"{cls.__name__}.decide must return 3 or 5 finite floats")
         return out
 
     def on_next_observation(self, inputs: np.ndarray, *, device: str = "cpu") -> None:

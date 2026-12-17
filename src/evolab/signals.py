@@ -41,7 +41,8 @@ def bill(brain, n):
         a, b = bill(brain.instinct, n), bill(brain.learner, n)
         return a[0] + b[0], b[1]
     scale = 10 if n == 30 else 1
-    dims = [brain.inputs - n, *[(k + scale - 1) // scale for k in brain.hidden], 3]
+    motor = brain.layers[-1].shape[1] - (n + 1)
+    dims = [brain.inputs - n, *[(k + scale - 1) // scale for k in brain.hidden], motor]
     plastic = 0
     if brain.plastic:
         layers = list(itertools.pairwise(dims))
@@ -101,10 +102,12 @@ def probe(s, cfg):
     x[:, 4:6] = (0.55, 0.5)
     x[1:, -n:] = np.eye(n)
     results = {}
+    motor = cfg.motor_outputs
     for key, birth in [("birth", True), ("current", False)]:
         y = policy_logits(s.brain, x, birth=birth)
         results[key] = {
-            "actions": np.tanh(y[:, :3]).tolist(), "replies": y[:, 3:].argmax(axis=1).tolist()
+            "actions": np.tanh(y[:, :3]).tolist(),
+            "replies": y[:, motor:].argmax(axis=1).tolist(),
         }
     return {**s.voice.model_dump(), **results}
 

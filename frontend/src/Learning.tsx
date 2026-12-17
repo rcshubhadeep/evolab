@@ -1,7 +1,8 @@
 import { useState, type CSSProperties } from "react";
-import { kindColor, send, useLab } from "./lab";
+import { kindColor, send, useLab, type ApexTelemetry } from "./lab";
 import "./learning.css";
 import { Signals, type Voice } from "./Signals";
+import { ApexLearningView } from "./ApexLearning";
 
 type Sample = {
   age: number;
@@ -41,6 +42,7 @@ export type Report = {
   deliveries: number;
   tick: number;
   creature: Life | null;
+  apex?: ApexTelemetry;
   roster: (Entry & { parent: number | null })[];
   population: Record<
     | "living"
@@ -55,7 +57,7 @@ export type Report = {
     number
   >;
 };
-const actions = ["Turn", "Thrust", "Eat"];
+const actions = ["Turn", "Thrust", "Eat", "Store", "Eat pouch"];
 const fmt = (v: number) => v.toFixed(3);
 const whose = (entry: Entry) =>
   `#${entry.id} · ${entry.kind} · Gen ${entry.generation}${entry.end === "alive" ? "" : " · deceased"}`;
@@ -78,15 +80,18 @@ function Responses({
   const headers = parent
     ? ["Parent at birth", "Parent at split", "Child at birth"]
     : ["At birth", life.end === "alive" ? "Now" : "Last step"];
+  const actionCount = life.responses[0]?.current.length ?? 3;
+  const visibleActions = actions.slice(0, actionCount);
+  const activeAction = Math.min(action, visibleActions.length - 1);
   return (
     <>
       <div className="lr-choices">
         <div className="speeds">
-          {actions.map((name, i) => (
+          {visibleActions.map((name, i) => (
             <button
               key={name}
               onClick={() => choose(i)}
-              aria-pressed={i === action}
+              aria-pressed={i === activeAction}
             >
               {name}
             </button>
@@ -97,8 +102,10 @@ function Responses({
             [
               "Negative turns left. Positive turns right.",
               "Higher values increase swimming speed.",
-              "Above zero, the swimmer tries to eat.",
-            ][action]
+              "Above zero, the swimmer tries to eat nearby food.",
+              "Above zero, the swimmer stashes nearby food into its pouch.",
+              "Above zero, the swimmer eats the oldest item from its pouch.",
+            ][activeAction]
           }
         </small>
       </div>
@@ -126,8 +133,12 @@ function Responses({
             {life.responses.map((r) => {
               const p = parent?.responses.find((item) => item.cue === r.cue);
               const values = p
-                ? [p.birth[action], p.current[action], r.birth[action]]
-                : [r.birth[action], r.current[action]];
+                ? [
+                    p.birth[activeAction],
+                    p.current[activeAction],
+                    r.birth[activeAction],
+                  ]
+                : [r.birth[activeAction], r.current[activeAction]];
               const points = values.map((v) => (v + 1) * 50);
               const min = Math.min(...points);
               return (
@@ -442,6 +453,8 @@ export function Learning() {
       {error && <p role="alert">{error}</p>}
       {!report ? (
         !error && <p>Reading swimmer records…</p>
+      ) : report.apex ? (
+        <ApexLearningView apex={report.apex} />
       ) : (
         <>
           <nav aria-label="Report sections">

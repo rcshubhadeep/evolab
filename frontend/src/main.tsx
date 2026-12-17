@@ -50,7 +50,7 @@ import {
 import { GuideButton, ParameterGuide, Slider, type Key } from "./Parameters";
 import { BrainStudio } from "./BrainStudio";
 import { PresetCatalogView } from "./Presets";
-import { ApexKnobs } from "./ApexPanel";
+import { AbundanceSlider, ApexKnobs } from "./ApexPanel";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
@@ -77,6 +77,7 @@ function Controls({
         <ParameterGuide initial={help} frame={f} close={() => open(null)} />
       )}
       <h3>Environment</h3>
+      <AbundanceSlider frame={f} />
       {(["food", "regen"] as const).map((name) => (
         <Slider key={name} name={name} frame={f} open={open} />
       ))}
@@ -359,7 +360,7 @@ function Pond({
         {f.apex ? (
           <span>
             <i className="apex" />
-            Apex SAC · Ep #{f.apex.episode}
+            Apex SAC · Gen #{f.apex.episode}
           </span>
         ) : (
           <>
@@ -391,6 +392,12 @@ function Pond({
             {k}
           </span>
         ))}
+        {f.settings.predators > 0 && (
+          <span>
+            <i className="predator-key" />
+            Predators ({f.settings.predators})
+          </span>
+        )}
         <span>
           {f.settings.frozen && <b>Frozen · </b>}
           <img src="/algae.svg" alt="" /> Algae +{f.food_values.algae}
@@ -654,6 +661,12 @@ function HabitatSetupForm({
             season_steps: Number(
               data.get("season_steps") ?? frame.settings.season_steps,
             ),
+            predators: Number(
+              data.get("predators") ?? frame.settings.predators,
+            ),
+            storage_cap: Number(
+              data.get("storage_cap") ?? frame.settings.storage_cap,
+            ),
             seed: Number(data.get("seed")),
           },
         });
@@ -731,6 +744,39 @@ function HabitatSetupForm({
           settings={conditions}
           change={changeConditions}
         />
+        <div className="condition">
+          <label>
+            Predators (0–6)
+            <input
+              name="predators"
+              type="number"
+              min="0"
+              max="6"
+              defaultValue={frame.settings.predators}
+            />
+          </label>
+          <small>
+            Patrolling predators with rock-occluded line of sight. Adds 3
+            predator sensors and chases swimmers on sight (−75 energy on bite).
+          </small>
+        </div>
+        <div className="condition">
+          <label>
+            Food storage pouch (0–8)
+            <input
+              name="storage_cap"
+              type="number"
+              min="0"
+              max="8"
+              defaultValue={frame.settings.storage_cap}
+            />
+          </label>
+          <small>
+            Stashes up to N food items across all learner types (adds pouch-fill
+            sensor plus Store and Eat pouch action heads). Storing poison does
+            not hurt until eaten.
+          </small>
+        </div>
       </div>
       <div className="setup-footer-fields">
         <label className="seed-inline">

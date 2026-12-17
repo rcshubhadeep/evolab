@@ -343,12 +343,15 @@ input[type="range"] {
   margin: 0;
   height: 15px;
   cursor: pointer;
-  background: linear-gradient(
-      to right,
-      #246b94 0 var(--percent),
-      #bfccd9 var(--percent)
-    )
-    center/100% 3px no-repeat;
+  background-color: transparent;
+  background-image: linear-gradient(
+    to right,
+    #246b94 0 var(--percent, 0%),
+    #bfccd9 var(--percent, 0%)
+  );
+  background-position: center;
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
   width: 100%;
 }
 input[type="range"]::-webkit-slider-thumb {
@@ -2457,4 +2460,144 @@ dialog.presets-modal {
   border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--well);
+}
+.predator-key {
+  color: #ff4567;
+}
+.abundance-ticks {
+  grid-column: span 2;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--dim);
+  margin-top: -2px;
+}
+.abundance-lean {
+  color: #a0481d;
+}
+.abundance-balanced {
+  color: #152f46;
+}
+.abundance-bountiful {
+  color: #0d7c58;
+}
+.apex-learning {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+.apex-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.apex-kpi-strip > div {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.apex-kpi-strip span {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.apex-kpi-strip b {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.apex-learning-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.apex-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.apex-chart-card {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.apex-chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.apex-chart-head strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.apex-chart-head small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.apex-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--dim);
+  justify-content: flex-end;
+}
+.apex-chart-legend span,
+.apex-chart-readout span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.apex-chart-legend i,
+.apex-chart-readout i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+}
+.apex-chart-svg {
+  width: 100%;
+  height: 112px;
+  border-radius: 5px;
+  background: var(--well);
+  cursor: crosshair;
+}
+.apex-chart-empty {
+  height: 92px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--dim);
+  background: var(--well);
+  border-radius: 5px;
+}
+.apex-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.apex-chart-readout b {
+  color: var(--ink);
+}
+@media (max-width: 780px) {
+  .apex-chart-grid {
+    grid-template-columns: 1fr;
+  }
+  .apex-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

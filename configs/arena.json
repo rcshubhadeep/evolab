@@ -15,6 +15,9 @@
   "phase_steps": 300,
   "food_speed": 0.85,
   "memory": true,
+  "abundance": "balanced",
+  "predators": 2,
+  "storage_cap": 4,
   "instinct": { "count": 0 },
   "adaptive": { "count": 0 },
   "predictive": { "count": 0 },
@@ -33,6 +36,7 @@
     "train_every": 4,
     "updates_per_step": 1,
     "learning_starts": 256,
+    "respawn_mutation": 0.005,
     "rewards": {
       "energy": 1.0,
       "death_penalty": 5.0,

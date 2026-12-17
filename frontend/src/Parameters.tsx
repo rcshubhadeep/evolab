@@ -20,7 +20,8 @@ const ranges: Record<Key, [number, number, number]> = {
 // The food sliders follow the species. The config keys follow the season-one values.
 function control(name: Key, frame: Frame) {
   const env = frame.settings.environment;
-  const swapped = env === "seasonal" && frame.season % 2 === 0;
+  const swapped =
+    (env === "seasonal" || env === "arena") && frame.season % 2 === 0;
   const key =
     swapped && name === "nutrition"
       ? "spore_energy"
@@ -38,14 +39,17 @@ export function inputCount(settings: Frame["settings"]) {
   const base =
     settings.environment === "pond" || settings.environment === "veil"
       ? 6
-      : settings.environment === "archipelago"
+      : settings.environment === "archipelago" ||
+          settings.environment === "arena"
         ? 12
         : 9;
   return (
     base +
     3 *
       (Number(settings.environment !== "veil" && settings.poison_rate > 0) +
-        Number(settings.memory))
+        Number(settings.memory) +
+        Number(settings.predators > 0)) +
+    Number(settings.storage_cap > 0)
   );
 }
 

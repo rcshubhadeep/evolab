@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import signals
 from .brains import HybridBrain, MLPBrain, policy_logits
-from .habitats import CAP
+from .habitats import CAP, input_count
 
 if TYPE_CHECKING:
     from .world import Settings, Swimmer, World
@@ -38,8 +38,8 @@ class Traits(Entry):
 
 class Response(Entry):
     cue: str
-    birth: tuple[float, float, float]
-    current: tuple[float, float, float]
+    birth: list[float]
+    current: list[float]
 
 
 class Origin(Entry):
@@ -112,7 +112,7 @@ def _cues(cfg: Settings):
     if cfg.environment not in ("pond", "veil"):
         channels.append(("Spores", 6))
     if cfg.poison_rate and cfg.environment != "veil":
-        channels.append(("Poison", cfg.inputs - cfg.signs - (6 if cfg.memory else 3)))
+        channels.append(("Poison", input_count(cfg.environment)))
     for food, offset in channels:
         for direction, readings in (
             ("left", (0.8, 0.4, 0)),
@@ -131,8 +131,9 @@ def responses(s: Swimmer, cfg: Settings) -> list[Response]:
     x = np.stack(rows)
     birth = np.tanh(policy_logits(s.brain, x, birth=True))
     current = np.tanh(policy_logits(s.brain, x, birth=False))
+    motor = cfg.motor_outputs
     return [
-        Response(cue=name, birth=a[:3].tolist(), current=b[:3].tolist())
+        Response(cue=name, birth=a[:motor].tolist(), current=b[:motor].tolist())
         for name, a, b in zip(names, birth, current, strict=True)
     ]
 
@@ -209,6 +210,6 @@ def report(world: World, swimmer_id: int | None = None) -> dict:
             "unknown": state.deaths - state.energy_deaths - state.age_deaths,
             "archive_limit": CAP,
             "cost": sum(world.step_cost_breakdown(s)["total"] for s in state.swimmers),
-            "supply": cfg.regen * expected / 20 if cfg.food else 0,
+            "supply": cfg.effective_regen * expected / 20 if cfg.effective_food_cap else 0,
         },
     }

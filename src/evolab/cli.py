@@ -115,6 +115,7 @@ def main():
     run.add_argument("--adaptive", type=int, help="Initial adaptive count")
     run.add_argument("--predictive", type=int, help="Initial predictive count")
     run.add_argument("--hybrid", type=int, help="Initial hybrid count")
+    run.add_argument("--apex", type=int, help="Initial solo Apex Deep-RL count (0 or 1)")
     source = run.add_mutually_exclusive_group()
     source.add_argument("--config", type=Path)
     source.add_argument("--preset", help="Start from a named preset (see `evolab presets`)")
@@ -298,6 +299,7 @@ def main():
             ("adaptive", args.adaptive),
             ("predictive", args.predictive),
             ("hybrid", args.hybrid),
+            ("apex", args.apex),
         )
         if value is not None
     }
